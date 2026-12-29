@@ -42,7 +42,11 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - Cena 3D no Chrome (Direct3D pelo WebGL, 280 e 70 FPS), 10 s cada, contra o contador da própria cena e os sensores do driver da AMD (ADLX): FPS a 0,06%, temperatura a 0,2%, clock a até 2%, uso a até 0,5 ponto. O ETW do Sable também bateu (0,04%).
 - VRAM: o PresentMon devolve o valor da AMD (MiB) multiplicado por 1.000.000. Dividir por 1.000.000 dá o número exato do painel; por 1.048.576 sai 4,63% a menos.
 - O ADLX entrega o consumo da placa (65 W na cena), que o PresentMon não dá aqui.
-- Falta: medir nos dois jogos (`cargo run -p sable-presentmon --example probe -- <pid>`). O Nightreign espera o aceite do contrato de licença na Steam; o CS2 (`-insecure -vulkan`, bots) espera o sim. Sem isso a etapa não está aprovada.
+- **Nightreign (DirectX 12), 2 medidas de 20 s, sem entrar em partida:** VRAM a 0% e temperatura a até 0,3% do sensor da AMD. FPS 30,0 contra 30,0 do ETW do Sable; o painel da AMD marca 29 porque corta a parte decimal (29,99), então sozinho não prova os 2%. Uso a cerca de 1 ponto e clock a 3% na média.
+- O jogo ficou travado em 30 FPS nessa tela, com a GPU a 10%. Falta medir em partida, com carga alta.
+- A contagem de shaders compilados funciona (até 5,4 no carregamento, 0 depois): serve para o motivo "o jogo preparava gráficos novos".
+- O FPS do ADLX só aparece com o jogo na frente.
+- Falta: o segundo jogo, em Vulkan (CS2 com `-insecure -vulkan` e bots; espera o sim). Sem ele a etapa não está aprovada. Comando: `cargo run -p sable-presentmon --example probe -- <pid>`.
 
 ### 2. Produto e direção visual
 - Pode andar antes da medição da etapa 1: não depende do motor.
