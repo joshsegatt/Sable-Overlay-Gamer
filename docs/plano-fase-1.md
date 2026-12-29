@@ -35,6 +35,12 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - Confere se funciona sem admin, quais métricas a RX 9070 entrega, se o FPS gerado aparece e o tamanho do serviço.
 - **Passa se** FPS ficar a até 2% e VRAM a até 5% da referência. Reprovou, vai para o plano B.
 
+**Parcial (29/12/2026, RX 9070, PresentMon 2.6.1, sem jogo):**
+- O serviço instalado ocupa 5,2 MB em disco. O cliente do Sable conecta sem admin (usuário já no grupo Performance Log Users; falta testar fora dele).
+- A API declara disponíveis: FPS apresentado, exibido e do jogo, tipo de frame, uso, temperatura, clock e VRAM da GPU, uso e clock da CPU, compilação de shader. Valores ainda não medidos.
+- Indisponíveis aqui: consumo e limites de energia e temperatura da GPU, temperatura da CPU.
+- Falta: medir nos dois jogos (`cargo run -p sable-presentmon --example probe -- <pid>`).
+
 ### 2. Produto e direção visual
 - `PRODUCT.md` pelo `/impeccable init`, com a sua confirmação.
 - Rodada da impeccable com 3 esboços diferentes de HUD + app. Você escolhe olhando.

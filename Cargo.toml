@@ -5,6 +5,7 @@ members = [
     "crates/sable-games",
     "crates/sable-gpu",
     "crates/sable-etw",
+    "crates/sable-presentmon",
     "crates/sable-presets",
     "crates/sable-service",
     "crates/sable-overlay",
