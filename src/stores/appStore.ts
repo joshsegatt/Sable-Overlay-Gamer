@@ -45,7 +45,9 @@ export const useAppStore = create<AppStore>((set, get) => ({
   loadSettings: async () => {
     try {
       const settings = await api.getSettings();
-      set({ settings: settings as AppSettings, expertMode: (settings as AppSettings).expert_mode });
+      // O número de FPS é a base do HUD e não tem mais botão: quem o escondeu na beta precisa vê-lo de volta.
+      settings.overlay.show_fps = true;
+      set({ settings, expertMode: settings.expert_mode });
     } catch {
       // Use defaults
     }

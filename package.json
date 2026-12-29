@@ -10,7 +10,7 @@
     "tauri": "tauri",
     "build:release": "cargo build --release --workspace && node scripts/prep-binaries.mjs && npm run tauri build",
     "lint": "tsc --noEmit",
-    "test": "echo \"Tests run via: cargo test --workspace\"",
+    "test": "node --test tests/*.test.mjs",
     "test:watch": "echo \"Use: cargo watch -x test\""
   },
   "dependencies": {

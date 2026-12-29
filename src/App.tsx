@@ -73,7 +73,6 @@ function AppLayout() {
               <Route path="/optimizer" element={<Optimizer />} />
               <Route path="/benchmarks" element={<Benchmarks />} />
               <Route path="/benchmarks/:id" element={<BenchmarkDetail />} />
-              <Route path="/overlay" element={<OverlayConfig />} />
               <Route path="/system" element={<SystemInfo />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/report/:sessionId" element={<BottleneckReport />} />
@@ -105,7 +104,11 @@ export function App() {
               <Route path="*" element={<Onboarding />} />
             </Routes>
           ) : (
-            <AppLayout />
+            <Routes>
+              {/* Tela já no visual novo, com moldura própria; as outras migram na etapa 6. */}
+              <Route path="/overlay" element={<ErrorBoundary><OverlayConfig /></ErrorBoundary>} />
+              <Route path="*" element={<AppLayout />} />
+            </Routes>
           )}
         </Suspense>
       </BrowserRouter>
