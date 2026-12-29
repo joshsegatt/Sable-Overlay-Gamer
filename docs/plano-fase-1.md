@@ -39,7 +39,10 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - O serviço instalado ocupa 5,2 MB em disco. O cliente do Sable conecta sem admin (usuário já no grupo Performance Log Users; falta testar fora dele).
 - A API declara disponíveis: FPS apresentado, exibido e do jogo, tipo de frame, uso, temperatura, clock e VRAM da GPU, uso e clock da CPU, compilação de shader. Valores ainda não medidos.
 - Indisponíveis aqui: consumo e limites de energia e temperatura da GPU, temperatura da CPU.
-- Falta: medir nos dois jogos (`cargo run -p sable-presentmon --example probe -- <pid>`).
+- Cena 3D no Chrome (Direct3D pelo WebGL, 280 e 70 FPS), 10 s cada, contra o contador da própria cena e os sensores do driver da AMD (ADLX): FPS a 0,06%, temperatura a 0,2%, clock a até 2%, uso a até 0,5 ponto. O ETW do Sable também bateu (0,04%).
+- VRAM: o PresentMon devolve o valor da AMD (MiB) multiplicado por 1.000.000. Dividir por 1.000.000 dá o número exato do painel; por 1.048.576 sai 4,63% a menos.
+- O ADLX entrega o consumo da placa (65 W na cena), que o PresentMon não dá aqui.
+- Falta: medir nos dois jogos (`cargo run -p sable-presentmon --example probe -- <pid>`). O Nightreign espera o aceite do contrato de licença na Steam; o CS2 (`-insecure -vulkan`, bots) espera o sim. Sem isso a etapa não está aprovada.
 
 ### 2. Produto e direção visual
 - Pode andar antes da medição da etapa 1: não depende do motor.

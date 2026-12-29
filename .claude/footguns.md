@@ -11,3 +11,6 @@
 - O pipe do serviço elevado aceita qualquer usuário autenticado e não recusa cliente remoto. `crates/sable-service/src/main.rs:187`.
 - O updater aponta para `releases.sable.app`; o domínio usa nameserver da Afternic (revenda). `src-tauri/tauri.conf.json`.
 - Clone limpo não compila o crate `sable` (nem `cargo test --workspace`): antes rode `cargo build --release -p sable-service -p sable-overlay` e `node scripts/prep-binaries.mjs`.
+- VRAM do PresentMon na AMD vem em MiB × 1.000.000, não em bytes: divida por 1e6. `crates/sable-presentmon`.
+- Se o `sable-overlay.exe` cair sozinho, o app acha que ele ainda está aberto e não religa até desligar e ligar o HUD. `src-tauri/src/lib.rs`, `cmd_set_overlay_visible`.
+- Botão de janela novo no Tauri precisa da permissão em `src-tauri/capabilities/default.json`; no navegador não dá erro.
