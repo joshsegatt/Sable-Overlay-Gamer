@@ -70,8 +70,16 @@ pub fn run() {
             cmd_launch_service,
             cmd_set_overlay_visible,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sable application");
+        .build(tauri::generate_context!())
+        .expect("error while running Sable application")
+        .run(|app, event| {
+            // Sem o app aberto não há como esconder o HUD.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(mut child) = app.state::<AppState>().overlay_process.lock().unwrap().take() {
+                    let _ = child.kill();
+                }
+            }
+        });
 }
 
 // ─── Commands ─────────────────────────────────────────────────────────────────
