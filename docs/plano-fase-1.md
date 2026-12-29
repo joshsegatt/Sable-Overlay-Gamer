@@ -43,7 +43,7 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 
 ### 2. Produto e direção visual
 - Pode andar antes da medição da etapa 1: não depende do motor.
-- Nome novo escolhido antes dos esboços, porque ele entra na marca.
+- Nome novo: **Framelode** (escolhido em 29/12/2026). Falta conferir INPI e EUIPO antes de gastar com marca.
 - `PRODUCT.md` pelo `/impeccable init`, com a sua confirmação.
 - Rodada da impeccable com 3 esboços diferentes de HUD + app. Você escolhe olhando.
 - O `DESIGN.md` é gravado a partir do que foi construído, como a impeccable pede.
