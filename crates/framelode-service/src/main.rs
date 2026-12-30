@@ -205,14 +205,14 @@ fn main() -> Result<()> {
 fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
     let pipe_name: Vec<u16> = format!("{}\0", PIPE_NAME).encode_utf16().collect();
 
-    // Build a DACL that allows SYSTEM, Administrators and Authenticated Users.
+    // Build a DACL that allows SYSTEM, Administrators and users logged on at this PC.
     // This prevents sandboxed/low-integrity processes from sending arbitrary
     // ApplyPreset commands to the elevated service.
     let mut maybe_sa: Option<windows::Win32::Security::SECURITY_ATTRIBUTES> = None;
     let mut sd_ptr: windows::Win32::Security::PSECURITY_DESCRIPTOR =
         windows::Win32::Security::PSECURITY_DESCRIPTOR::default();
     let sddl: Vec<u16> =
-        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)\0".encode_utf16().collect();
+        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)\0".encode_utf16().collect();
     unsafe {
         use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION};
         let ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -257,6 +257,11 @@ fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
     // Block until a client connects
     unsafe { ConnectNamedPipe(pipe, None).ok() };
 
+    if !same_session(pipe) {
+        unsafe { windows::Win32::Foundation::CloseHandle(pipe) };
+        anyhow::bail!("Client from another Windows session refused");
+    }
+
     // Message loop for this client
     loop {
         let mut len_buf = [0u8; 4];
@@ -292,6 +297,16 @@ fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
 
     unsafe { windows::Win32::Foundation::CloseHandle(pipe) };
     Ok(())
+}
+
+/// Outra conta logada neste PC, por troca rápida de usuário, também não pode mandar pedidos.
+fn same_session(pipe: HANDLE) -> bool {
+    let (mut client, mut server) = (0u32, 0u32);
+    unsafe {
+        GetNamedPipeClientSessionId(pipe, &mut client).is_ok()
+            && GetNamedPipeServerSessionId(pipe, &mut server).is_ok()
+            && client == server
+    }
 }
 
 fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> ServiceResponse {

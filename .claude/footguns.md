@@ -3,7 +3,6 @@
 - Sem jogo no catálogo, o alvo vira o último processo que apresentou frame (pegou claude.exe e electron.exe), sem priorizar a janela em foco. `crates/framelode-etw/src/lib.rs:232`.
 - A lista de jogos traz programas comuns (AIDA64, instaladores), e o ícone deles não carrega: a tela tenta abrir `file:///` e o navegador bloqueia ("Not allowed to load local resource"). `crates/framelode-games`, `src/components/GameTile.tsx`.
 - "Cores / Threads" mostra 28 / 28 num i7-14700K (são 20 / 28), e o Windows 11 aparece como "Windows 10". `crates/framelode-service/src/main.rs`, `get_cpu_core_count` e `get_os_version`.
-- O pipe do serviço elevado aceita qualquer usuário autenticado. `crates/framelode-service/src/main.rs:187`.
 - O updater aponta para `releases.sable.app`; o domínio usa nameserver da Afternic (revenda). `src-tauri/tauri.conf.json`.
 - Clone limpo não compila o crate `framelode` (nem `cargo test --workspace`): antes rode `cargo build --release -p framelode-service -p framelode-overlay` e `node scripts/prep-binaries.mjs`.
 - VRAM do PresentMon na AMD vem em MiB × 1.000.000, não em bytes: divida por 1e6. `crates/framelode-presentmon`.
