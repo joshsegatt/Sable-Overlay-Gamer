@@ -19,7 +19,7 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // Workspace target/ lives at repo root. Watching sable_lib.dll on
+      // Workspace target/ lives at repo root. Watching framelode_lib.dll on
       // Windows throws EBUSY while the linker holds the file.
       ignored: ["**/src-tauri/**", "**/target/**", "**/binaries/**"],
     },

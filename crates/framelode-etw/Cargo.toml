@@ -1,0 +1,13 @@
+[package]
+name = "framelode-etw"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+framelode-core = { path = "../framelode-core" }
+framelode-games = { path = "../framelode-games" }
+serde = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+windows = { workspace = true }

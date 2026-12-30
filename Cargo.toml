@@ -1,14 +1,14 @@
 [workspace]
 members = [
     "src-tauri",
-    "crates/sable-core",
-    "crates/sable-games",
-    "crates/sable-gpu",
-    "crates/sable-etw",
-    "crates/sable-presentmon",
-    "crates/sable-presets",
-    "crates/sable-service",
-    "crates/sable-overlay",
+    "crates/framelode-core",
+    "crates/framelode-games",
+    "crates/framelode-gpu",
+    "crates/framelode-etw",
+    "crates/framelode-presentmon",
+    "crates/framelode-presets",
+    "crates/framelode-service",
+    "crates/framelode-overlay",
 ]
 resolver = "2"
 

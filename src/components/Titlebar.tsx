@@ -9,7 +9,7 @@ export function Titlebar() {
     <div className={s.bar} data-tauri-drag-region>
       <div className={s.left} data-tauri-drag-region>
         <span className={s.mark} aria-hidden />
-        <span className={s.logoText}>SABLE</span>
+        <span className={s.logoText}>FRAMELODE</span>
       </div>
 
       <div className={s.center} data-tauri-drag-region>

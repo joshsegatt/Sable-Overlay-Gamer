@@ -1,6 +1,6 @@
 /**
  * prep-binaries.mjs
- * Copies sable-service.exe and sable-overlay.exe from the Cargo release target
+ * Copies framelode-service.exe and framelode-overlay.exe from the Cargo release target
  * into src-tauri/binaries/ with the target-triple suffix Tauri requires for
  * externalBin bundling.
  *
@@ -16,7 +16,7 @@ if (!triple) {
   process.exit(1);
 }
 
-const binaries = ['sable-service', 'sable-overlay'];
+const binaries = ['framelode-service', 'framelode-overlay'];
 const srcDir = join('target', 'release');
 const dstDir = join('src-tauri', 'binaries');
 

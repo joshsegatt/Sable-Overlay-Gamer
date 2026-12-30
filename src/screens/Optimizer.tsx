@@ -64,7 +64,7 @@ export function Optimizer() {
         <div className={s.card} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderColor: 'rgba(245,166,35,0.35)', background: 'rgba(245,166,35,0.05)' }}>
           <div>
             <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-warning)', margin: 0 }}>⚠ Service offline</p>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>Presets cannot be applied until the Sable service is running.</p>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>Presets cannot be applied until the Framelode service is running.</p>
           </div>
           <button
             className={s.btnPrimary}

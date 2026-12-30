@@ -1,10 +1,10 @@
-# Sable
+# Framelode
 
 Windows gaming overlay and performance toolkit.
 
 [Download beta](https://github.com/joshsegatt/Sable-Overlay-Gamer/releases/latest)
 
-Sable sits in the background, reads GPU / CPU telemetry (including ETW), and draws a light in-game overlay: FPS, frametime, load, VRAM. Per-game profiles, a one-click Windows tune, and a bottleneck read live in the same shell.
+Framelode sits in the background, reads GPU / CPU telemetry (including ETW), and draws a light in-game overlay: FPS, frametime, load, VRAM. Per-game profiles, a one-click Windows tune, and a bottleneck read live in the same shell.
 
 Built with Tauri 2, Rust, and React. Current public build is **v0.1.0-beta**.
 
@@ -25,7 +25,7 @@ Built with Tauri 2, Rust, and React. Current public build is **v0.1.0-beta**.
 ## Install
 
 1. Open [Releases](https://github.com/joshsegatt/Sable-Overlay-Gamer/releases/latest).
-2. Download `Sable_x64-setup.exe` or the MSI.
+2. Download the `-setup.exe` file or the MSI. The current beta still carries the old name, Sable.
 3. Run the installer and finish the short first-launch setup.
 
 ```bash

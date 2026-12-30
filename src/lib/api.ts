@@ -212,7 +212,7 @@ async function safeInvoke<T>(command: string, args?: Record<string, unknown>, fa
   try {
     return await invoke<T>(command, args);
   } catch (e) {
-    console.warn(`[sable] ${command} failed:`, e);
+    console.warn(`[framelode] ${command} failed:`, e);
     if (fallback !== undefined) return fallback;
     throw e;
   }
@@ -265,6 +265,9 @@ export const api = {
 
   getSettings: () =>
     safeInvoke<AppSettings>('cmd_get_settings', {}, defaultSettings()),
+
+  cameFromBeta: () =>
+    safeInvoke<boolean>('cmd_came_from_beta', {}, false),
 
   saveSettings: (settings: AppSettings) =>
     safeInvoke<void>('cmd_save_settings', { settings }),

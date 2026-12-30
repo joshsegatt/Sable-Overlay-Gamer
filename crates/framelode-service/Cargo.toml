@@ -1,0 +1,26 @@
+[package]
+name = "framelode-service"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "framelode-service"
+path = "src/main.rs"
+
+[dependencies]
+framelode-core = { path = "../framelode-core" }
+framelode-gpu = { path = "../framelode-gpu" }
+framelode-etw = { path = "../framelode-etw" }
+framelode-presets = { path = "../framelode-presets" }
+framelode-games = { path = "../framelode-games" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+bincode = { workspace = true }
+tokio = { workspace = true }
+windows = { workspace = true }

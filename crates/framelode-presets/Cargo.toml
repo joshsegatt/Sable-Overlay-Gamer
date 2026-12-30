@@ -1,0 +1,15 @@
+[package]
+name = "framelode-presets"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+framelode-core = { path = "../framelode-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+chrono = { workspace = true }
+windows = { workspace = true }

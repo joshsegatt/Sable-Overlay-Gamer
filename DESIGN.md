@@ -131,7 +131,7 @@ Este mundo recusa o painel escuro com neon e medidores. O que acontece é dito e
 
 **Onde vale hoje.** Só dentro da classe CSS `.legenda`, usada apenas na tela HUD (`src/screens/OverlayConfig.tsx`). As outras telas ainda usam os tokens escuros antigos de `src/tokens/tokens.css` e migram depois. Token é um valor de design com nome, como uma cor.
 
-**HUD nativo.** O HUD real, desenhado sobre o jogo por `crates/sable-overlay` com GDI (o desenho básico do Windows), ainda mostra o painel antigo. Para ele, os valores do HUD aqui são o alvo, não o estado atual. A prévia no app já usa esses valores.
+**HUD nativo.** O HUD real, desenhado sobre o jogo por `crates/framelode-overlay` com GDI (o desenho básico do Windows), ainda mostra o painel antigo. Para ele, os valores do HUD aqui são o alvo, não o estado atual. A prévia no app já usa esses valores.
 
 **Key Characteristics:**
 - Fundo claro, placas escuras, texto grande e legível.

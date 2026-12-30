@@ -24,8 +24,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   serviceOnline: false,
   settings: defaultSettings(),
   systemInfo: null,
-  isFirstRun: !localStorage.getItem('sable_onboarded'),
-  telemetryConsent: !!localStorage.getItem('sable_consent'),
+  isFirstRun: !localStorage.getItem('framelode_onboarded'),
+  telemetryConsent: !!localStorage.getItem('framelode_consent'),
   expertMode: false,
 
   checkService: async () => {
@@ -48,6 +48,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
       // O número de FPS é a base do HUD e não tem mais botão: quem o escondeu na beta precisa vê-lo de volta.
       settings.overlay.show_fps = true;
       set({ settings, expertMode: settings.expert_mode });
+      // Quem já usava a beta não passa pela introdução de novo.
+      if (await api.cameFromBeta()) get().setFirstRunComplete();
     } catch {
       // Use defaults
     }
@@ -65,12 +67,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   setFirstRunComplete: () => {
-    localStorage.setItem('sable_onboarded', '1');
+    localStorage.setItem('framelode_onboarded', '1');
     set({ isFirstRun: false });
   },
 
   acceptTelemetryConsent: () => {
-    localStorage.setItem('sable_consent', '1');
+    localStorage.setItem('framelode_consent', '1');
     set({ telemetryConsent: true });
   },
 }));

@@ -35,7 +35,7 @@ jobs:
         run: npm ci
 
       - name: Build external binaries (release)
-        run: cargo build --release -p sable-service -p sable-overlay
+        run: cargo build --release -p framelode-service -p framelode-overlay
 
       - name: Prepare external binaries
         run: node scripts/prep-binaries.mjs
@@ -58,15 +58,15 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Sable ${{ github.ref_name }}"
+          name: "Framelode ${{ github.ref_name }}"
           body: |
-            ## Sable ${{ github.ref_name }}
+            ## Framelode ${{ github.ref_name }}
 
             ### Download
             | Installer | Format | Notes |
             |-----------|--------|-------|
-            | `Sable_x64-setup.exe` | NSIS | Recommended — standard Windows installer |
-            | `Sable_x64_en-US.msi` | MSI | For enterprise / silent deployment |
+            | `Framelode_*_x64-setup.exe` | NSIS | Recommended — standard Windows installer |
+            | `Framelode_*_x64_en-US.msi` | MSI | For enterprise / silent deployment |
 
             ### What's new
             See [CHANGELOG](https://github.com/joshsegatt/Sable-Overlay-Gamer/blob/main/CHANGELOG.md) for full release notes.
