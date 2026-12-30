@@ -18,18 +18,24 @@ Fora da fase 1: replay dos últimos 30 s, sugestão de ajuste, comunidade, inje�
 ## Arquitetura
 
 Hoje: app + serviço próprio como admin + HUD.
-Proposta: app + HUD, os dois sem admin, lendo o serviço do PresentMon (Intel, MIT).
+Proposta: app + HUD, os dois sem admin, com **motor misto** (decidido em 30/12/2026):
 
-- O PresentMon faz a parte privilegiada. Some o serviço elevado do Sable e, com ele, o pipe aberto a qualquer usuário.
+- **ETW do Sable:** FPS, 1% low e tempo de quadro. Acertou em todos os testes da etapa 1.
+- **PresentMon (Intel, MIT):** sensores da GPU e da CPU, shaders compilados, tempo de GPU, atraso até a tela e FPS gerado.
+- **Regra de confiança:** as duas contagens de FPS são comparadas na mesma janela de tempo. Se divergirem mais de 5%, os dados por quadro do PresentMon (tempo de GPU, atraso, FPS gerado) viram "—" com o motivo, e não entram na causa da travada. Os sensores continuam. A contagem de shaders também some nesse caso, até confirmarmos que ela não depende dos quadros perdidos.
+
+- O PresentMon lê os sensores com o serviço dele. Some o serviço elevado do Sable e, com ele, o pipe aberto a qualquer usuário.
 - O HUD lê os dados e grava a sessão. O app (Tauri) cuida de bandeja, ajustes e histórico.
-- O código próprio de ETW, NVAPI e PDH é apagado depois que o novo motor passar no teste.
+- O código próprio de NVAPI e PDH é apagado depois que os sensores do PresentMon estiverem ligados no app. O `sable-etw` fica.
+- O `sable-etw` precisa de um conserto antes de ir para o HUD: hoje a média cobre até 3.600 quadros; tem que cobrir o último segundo.
+- Em aberto: contar quadros sem admin exige o usuário no grupo Performance Log Users do Windows. O instalador teria que incluir a pessoa, com aviso claro. Decidir antes da etapa 5.
 - O PresentMon tem um módulo de instalação só do serviço, sem a interface dele. O tamanho final é medido na etapa 1.
 
-Plano B, se a etapa 1 reprovar: manter o ETW próprio, corrigir os cálculos e somar ADLX (AMD) e NVML (NVIDIA).
+Plano B, se os sensores do PresentMon falharem em outra placa: somar ADLX (AMD) e NVML (NVIDIA).
 
 ## Etapas (uma branch e um PR cada)
 
-### 1. Prova do motor
+### 1. Prova do motor: concluída, com motor misto
 Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - Compara FPS, VRAM e temperatura com o painel da AMD.
 - Confere se funciona sem admin, quais métricas a RX 9070 entrega, se o FPS gerado aparece e o tamanho do serviço.
@@ -50,7 +56,7 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - É perda de quadros do PresentMon 2.6.1, não erro de leitura nosso: o programa de linha de comando dele perde igual, com fila maior, sem rastreio de tela, sem rastreio de GPU e com as métricas antigas. Os eventos crus do Windows mostram 1.717 quadros em 5,9 s, todos com sucesso e numa só swapchain.
 - FPS alto não é a causa: um gerador de quadros em DirectX 11, no mesmo modo de tela (Composed: Flip), deu 280, 400 e 992 para 280, 400 e 1.000 reais; o ETW do Sable acertou os três. Não testado: CS2 em DirectX 11, outro jogo em Vulkan e outra placa. Por isso "Vulkan na AMD" é a suspeita, não a prova.
 - Tempo por quadro, tempo de GPU e atraso até a tela do PresentMon também não valem nesse caso, porque saem dos mesmos quadros.
-- **Proposta (espera decisão):** motor misto. FPS e tempo de quadro continuam no ETW do Sable; sensores e motivo da travada vêm do PresentMon. Se as duas contagens de FPS divergirem mais de 5%, os dados por quadro do PresentMon aparecem como "—". Muda a linha acima que manda apagar o ETW próprio.
+- **Decisão (30/12/2026):** motor misto, descrito em Arquitetura. Continua sem medição: jogo pesado em partida, placa NVIDIA ou Intel e CS2 em DirectX 11. Entram nos 5 jogos da etapa 8.
 - Comando: `cargo run -p sable-presentmon --example probe -- <pid>`.
 
 ### 2. Produto e direção visual
@@ -130,11 +136,11 @@ As ferramentas automáticas da impeccable medem web. No HUD, que é nativo, a re
 
 ## Riscos
 
-- **PresentMon não entregar algo na AMD:** é por isso que a etapa 1 vem antes de tudo.
+- **PresentMon perder quadros (aconteceu no CS2 em Vulkan):** o FPS não depende dele, e a regra de confiança esconde o resto.
 - **Motivo errado da travada:** sempre "provável", com o dado que sustenta.
 - **Anti-cheat:** não injetar reduz o risco, mas não garante nada. Testar em jogo offline antes de online, e nunca com a FACEIT aberta até sabermos como ela reage.
 - **Instalador sem assinatura:** o Windows mostra aviso. Certificado custa dinheiro e fica para sua decisão na etapa 8.
 
 ## Como desfazer
 
-Cada etapa é um PR reversível. O motor atual só é apagado depois que o novo passar. Nada vai para release sem o seu sim.
+Cada etapa é um PR reversível. NVAPI e PDH só são apagados depois que os sensores novos estiverem funcionando no app. Nada vai para release sem o seu sim.

@@ -37,7 +37,7 @@ Grava o que aconteceu, aponta a causa provável com o dado que a sustenta e comp
 - Dado ausente aparece como "—" com o motivo, nunca como zero.
 - Sem temperatura da CPU na fase 1. Consumo da GPU depende do que a placa entrega.
 - O otimizador de Windows sai do produto. Quem já aplicou algo ainda pode desfazer.
-- Em aberto: motor de medição (PresentMon em prova) e precisão dos números.
+- Em aberto: precisão dos números em placa NVIDIA e Intel e em jogo pesado (o motor misto foi decidido em 30/12/2026).
 
 ## Brand Commitments
 
