@@ -1,0 +1,118 @@
+# Sable: plano da fase 1
+
+Rumo: a caixa-preta do jogo (grava, diz por que travou, prova se melhorou).
+Fase 1: um HUD com números certos, bonito e calmo, e um app que controla ele de verdade.
+
+## O que fica pronto
+
+1. Abrir o jogo mostra o HUD sozinho, no monitor certo.
+2. Um atalho alterna entre mínimo, completo e escondido.
+3. FPS atual, 1% low, frametime, uso e temperatura corretos.
+4. Quando trava, aparece o motivo provável. Sem evidência, aparece "não sei".
+5. FPS real separado do gerado por FSR/DLSS, quando o jogo ou driver informa isso.
+6. Mudar o visual no app muda o HUD na hora.
+7. Ao fechar o jogo, um resumo e a comparação com a última vez.
+
+Fora da fase 1: replay dos últimos 30 s, sugestão de ajuste, comunidade, injeção no jogo.
+
+## Arquitetura
+
+Hoje: app + serviço próprio como admin + HUD.
+Proposta: app + HUD, os dois sem admin, lendo o serviço do PresentMon (Intel, MIT).
+
+- O PresentMon faz a parte privilegiada. Some o serviço elevado do Sable e, com ele, o pipe aberto a qualquer usuário.
+- O HUD lê os dados e grava a sessão. O app (Tauri) cuida de bandeja, ajustes e histórico.
+- O código próprio de ETW, NVAPI e PDH é apagado depois que o novo motor passar no teste.
+- O PresentMon tem um módulo de instalação só do serviço, sem a interface dele. O tamanho final é medido na etapa 1.
+
+Plano B, se a etapa 1 reprovar: manter o ETW próprio, corrigir os cálculos e somar ADLX (AMD) e NVML (NVIDIA).
+
+## Etapas (uma branch e um PR cada)
+
+### 1. Prova do motor
+Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
+- Compara FPS, VRAM e temperatura com o painel da AMD.
+- Confere se funciona sem admin, quais métricas a RX 9070 entrega, se o FPS gerado aparece e o tamanho do serviço.
+- **Passa se** FPS ficar a até 2% e VRAM a até 5% da referência. Reprovou, vai para o plano B.
+
+### 2. Produto e direção visual
+- `PRODUCT.md` pelo `/impeccable init`, com a sua confirmação.
+- Rodada da impeccable com 3 esboços diferentes de HUD + app. Você escolhe olhando.
+- O `DESIGN.md` é gravado a partir do que foi construído, como a impeccable pede.
+
+### 3. App ligado de verdade
+- Um só contrato entre Rust e tela, com teste que falha se os formatos divergirem.
+- Ajustes lidos do disco e aplicados na hora, sem botão "salvar".
+- Ícone na bandeja, abrir e fechar o HUD, uma instância só.
+- Sem dado, mostra "—" e o motivo. Nunca 0% ou 0 °C falso.
+
+### 4. Achar o jogo certo
+- Alvo é a janela em foco que apresenta frames, e não o último processo da lista.
+- Corrige o leitor da Steam (teste que já falha hoje) e tira programas comuns da lista.
+- ID fixo por jogo, para o histórico sobreviver ao reinício.
+
+### 5. HUD novo
+- Desenho com Windows Composition e Direct2D: transparência real, texto nítido em qualquer escala, animação feita pelo compositor do Windows.
+- Modos mínimo, completo e escondido. Atalho configurável.
+- Motivo da travada por regras com dados: shader, VRAM cheia, CPU, GPU, limite de temperatura ou energia.
+- Limite conhecido: tela cheia exclusiva não mostra o HUD. O app avisa e sugere janela sem borda.
+
+### 6. App redesenhado
+- Três telas: **Agora**, **HUD**, **Sessões**. Ajustes viram uma tela só.
+- O otimizador sai. Quem já aplicou algo continua podendo desfazer.
+- Português e inglês, sem misturar.
+
+### 7. Resumo da sessão
+- Grava a sessão inteira, com limite de espaço, e compara com a anterior do mesmo jogo.
+- Essa gravação é a base da caixa-preta da fase 2.
+
+### 8. Fechamento
+- 5 jogos reais, instalador limpo, desinstalação sem sobra.
+- Atualizador apontando para as releases do GitHub, não para `sable.app`.
+- CI rodando teste, tipo e build em todo PR (hoje só roda ao criar tag).
+
+## Design e movimento
+
+Régua: Apple HIG. A aparência (cores, forma) sai da rodada da etapa 2. O que já é regra:
+
+- **O HUD some na jogada.** Uma informação principal por vez; o resto é apoio.
+- **Número não dança.** Dígitos de largura fixa e atualização em ritmo legível. Nada de contador rolando.
+- **Cor só com significado.** Estado normal é neutro; cor aparece quando algo pede atenção, sempre com texto ou forma junto.
+- **Momento de assinatura:** arrastar o HUD como o vídeo flutuante do iPhone. Ele segue o mouse, guarda o embalo ao soltar e encaixa no canto.
+- **Mola, não curva fixa.** Toda animação pode ser interrompida e continua de onde está, sem quicar.
+- **Trocar de modo transforma o mesmo painel.** Ele cresce e encolhe; não some e reaparece.
+- **Tempos:** 100 a 150 ms para resposta, 150 a 300 ms para mudança de estado, até 500 ms para o encaixe. Saída mais rápida que entrada.
+- **Movimento reduzido:** segue o ajuste do Windows e troca deslocamento por esmaecer.
+- **Sem desfoque sobre o jogo:** custa GPU e pode aumentar a latência.
+- **Fonte:** Segoe UI Variable. A da Apple (SF) não é licenciada para apps de Windows.
+
+O que derruba a nota hoje: painel inicial com blocos desmontados, português e inglês na mesma tela, 0% e 0 °C com o serviço desligado, texto de 9 px, 10 botões liga/desliga sem acesso por teclado e nenhum suporte a movimento reduzido.
+
+## Portões da impeccable (etapas 5, 6 e 7)
+
+Nenhuma etapa visual fecha sem:
+1. `/impeccable critique`: sem problema grave aberto.
+2. `/impeccable audit`: acessibilidade, desempenho e telas pequenas.
+3. Gravação do movimento, normal e reduzido, avaliada pelo revisor de motion.
+4. Revisor final comparando com o esboço que você escolheu.
+5. Print e vídeo do app rodando, para o seu OK.
+
+As ferramentas automáticas da impeccable medem web. No HUD, que é nativo, a revisão usa quadros gravados dentro do jogo.
+
+## Metas de desempenho (a medir, ainda não provadas)
+
+- FPS com e sem HUD dentro da variação normal, em 3 rodadas de cada.
+- O HUD não muda o modo de apresentação do jogo. Se mudar, medimos a latência antes de seguir.
+- HUD abaixo de 1% de CPU e de 50 MB de RAM.
+- Animação na taxa do monitor (280 Hz no seu).
+
+## Riscos
+
+- **PresentMon não entregar algo na AMD:** é por isso que a etapa 1 vem antes de tudo.
+- **Motivo errado da travada:** sempre "provável", com o dado que sustenta.
+- **Anti-cheat:** não injetar reduz o risco, mas não garante nada. Testar em jogo offline antes de online.
+- **Instalador sem assinatura:** o Windows mostra aviso. Certificado custa dinheiro e fica para sua decisão na etapa 8.
+
+## Como desfazer
+
+Cada etapa é um PR reversível. O motor atual só é apagado depois que o novo passar. Nada vai para release sem o seu sim.
