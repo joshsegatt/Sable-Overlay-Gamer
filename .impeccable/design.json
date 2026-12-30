@@ -1,0 +1,314 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-29T20:57:15.922Z",
+  "title": "Design System: Framelode",
+  "extensions": {
+    "colorMeta": {
+      "mist": {
+        "role": "neutral",
+        "displayName": "Névoa",
+        "canonical": "#cfdbd6",
+        "tonalRamp": [
+          "#080c0b",
+          "#212825",
+          "#3e4844",
+          "#5e6965",
+          "#7e8985",
+          "#9faba6",
+          "#c4cdc9",
+          "#ebf0ee"
+        ]
+      },
+      "mist-line": {
+        "role": "neutral",
+        "displayName": "Linha de névoa",
+        "canonical": "#a9bbb5",
+        "tonalRamp": [
+          "#070d0b",
+          "#1e2926",
+          "#394944",
+          "#5a6a65",
+          "#7a8b85",
+          "#9baca6",
+          "#c1ceca",
+          "#eaf0ee"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#13201e",
+        "tonalRamp": [
+          "#070c0c",
+          "#1e2927",
+          "#3a4846",
+          "#5b6a67",
+          "#7a8a87",
+          "#9caca9",
+          "#c2cdcb",
+          "#eaf0ef"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Tinta suave",
+        "canonical": "#33443f",
+        "tonalRamp": [
+          "#060d0b",
+          "#1d2a26",
+          "#384944",
+          "#596b65",
+          "#788b85",
+          "#99ada7",
+          "#c0ceca",
+          "#e9f0ee"
+        ]
+      },
+      "plate": {
+        "role": "primary",
+        "displayName": "Placa",
+        "canonical": "#0e1413",
+        "tonalRamp": [
+          "#090c0b",
+          "#232827",
+          "#404745",
+          "#606867",
+          "#808887",
+          "#a2aaa8",
+          "#c6cccb",
+          "#ecefef"
+        ]
+      },
+      "caption": {
+        "role": "primary",
+        "displayName": "Amarelo de legenda",
+        "canonical": "#ffe27a",
+        "tonalRamp": [
+          "#0f0b00",
+          "#2f2600",
+          "#524406",
+          "#7a6401",
+          "#9e8415",
+          "#c2a63a",
+          "#ddca86",
+          "#f8efcd"
+        ]
+      },
+      "control": {
+        "role": "secondary",
+        "displayName": "Verde de controle",
+        "canonical": "#17605a",
+        "tonalRamp": [
+          "#000f0d",
+          "#022d2a",
+          "#05504b",
+          "#2e736d",
+          "#51948d",
+          "#73b6af",
+          "#a7d5d0",
+          "#ddf4f1"
+        ]
+      },
+      "control-off": {
+        "role": "secondary",
+        "displayName": "Controle desligado",
+        "canonical": "#62756f",
+        "tonalRamp": [
+          "#060d0b",
+          "#1c2a26",
+          "#384944",
+          "#586b65",
+          "#788b85",
+          "#99ada6",
+          "#c0ceca",
+          "#e9f0ee"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Título da tela. Um por tela."
+      },
+      "brand": {
+        "displayName": "Brand",
+        "purpose": "Só o nome Framelode."
+      },
+      "heading": {
+        "displayName": "Heading",
+        "purpose": "Título de um grupo de ajustes."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Rótulos e texto geral."
+      },
+      "nav": {
+        "displayName": "Nav",
+        "purpose": "Links da barra."
+      },
+      "hint": {
+        "displayName": "Hint",
+        "purpose": "Explicação curta de um ajuste."
+      },
+      "hud-number": {
+        "displayName": "HUD number",
+        "purpose": "O FPS. O em é relativo à placa de 0.82em."
+      },
+      "hud-line": {
+        "displayName": "HUD line",
+        "purpose": "Cada legenda do HUD."
+      }
+    },
+    "shadows": [
+      {
+        "name": "switch-knob",
+        "value": "0 1px 2px rgb(0 0 0 / 0.3)",
+        "purpose": "Separa a peça móvel do trilho do interruptor."
+      },
+      {
+        "name": "thumb-focus-ring",
+        "value": "0 0 0 8px #cfdbd6, 0 0 0 11px #17605a",
+        "purpose": "Segundo anel de foco da miniatura. Não é profundidade."
+      }
+    ],
+    "motion": [
+      {
+        "name": "fast",
+        "value": "130ms",
+        "purpose": "Cor de controles, links e miniaturas."
+      },
+      {
+        "name": "enter",
+        "value": "220ms",
+        "purpose": "Legenda abre na pilha do HUD."
+      },
+      {
+        "name": "exit",
+        "value": "120ms",
+        "purpose": "Legenda fecha."
+      },
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Curva de entrada: sai rápido e freia suave."
+      },
+      {
+        "name": "settle",
+        "value": "500ms, mola crítica, ômega 20 (1/s)",
+        "purpose": "HUD assenta no canto sem quicar. Fonte: src/lib/spring.ts."
+      },
+      {
+        "name": "reduced",
+        "value": "150ms, só opacidade",
+        "purpose": "O que chega, com movimento reduzido ligado."
+      }
+    ],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Placa de legenda do HUD",
+      "kind": "custom",
+      "refersTo": "hud-plate",
+      "description": "Pilha de placas no momento Travada. Números de exemplo.",
+      "html": "<div class=\"ds-hud\"><div class=\"ds-hud-fps\"><b>96</b> FPS</div><span class=\"ds-hud-line ds-hud-event\">[travada de 84 ms]</span><span class=\"ds-hud-line\">Provável: o jogo preparava gráficos novos.</span></div>",
+      "css": ".ds-hud { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; display: flex; flex-direction: column; align-items: flex-start; width: max-content; font-size: 22px; line-height: 1.3; color: #fff; font-variant-numeric: tabular-nums; } .ds-hud-fps, .ds-hud-line { display: block; width: max-content; border-radius: 0.14em; background: rgb(11 16 15 / 0.9); } .ds-hud-fps { padding: 0 0.55em 0.12em; color: #c9d4d1; font-size: 0.82em; } .ds-hud-fps b { color: #fff; font-size: 2.55em; font-weight: 600; line-height: 1.2; } .ds-hud-line { max-width: 21em; margin-top: 0.18em; padding: 0.1em 0.55em 0.18em; } .ds-hud-event { color: #ffe27a; }"
+    },
+    {
+      "name": "Nome",
+      "kind": "custom",
+      "refersTo": "brand-plate",
+      "description": "O nome do app, na barra.",
+      "html": "<span class=\"ds-brand\">Framelode</span>",
+      "css": ".ds-brand { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; display: inline-block; padding: 3px 10px 4px; border-radius: 3px; background: #0e1413; color: #ffe27a; font-size: 17px; font-weight: 700; line-height: 1.45; }"
+    },
+    {
+      "name": "Navegação",
+      "kind": "nav",
+      "refersTo": "nav-link",
+      "description": "Links da barra. A página atual vira placa.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Principal\"><a class=\"ds-link\" href=\"#\">Agora</a><a class=\"ds-link\" href=\"#\" aria-current=\"page\">HUD</a><a class=\"ds-link\" href=\"#\">Sessões</a><a class=\"ds-link\" href=\"#\">Ajustes</a></nav>",
+      "css": ".ds-nav { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; display: flex; gap: 4px; font-size: 15px; line-height: 1.45; } .ds-link { padding: 8px 14px; border-radius: 3px; color: #13201e; font-weight: 500; text-decoration: none; transition: background-color 130ms; } .ds-link:hover { background: #bccbc5; } .ds-link:active { background: #a9bbb5; } .ds-link[aria-current=\"page\"] { background: #0e1413; color: #fff; } .ds-link:focus-visible { outline: 2px solid #13201e; outline-offset: 3px; border-radius: 3px; }"
+    },
+    {
+      "name": "Interruptor",
+      "kind": "input",
+      "refersTo": "switch",
+      "description": "Liga ou desliga um ajuste. A linha inteira é clicável.",
+      "html": "<label class=\"ds-row\">Mostrar o HUD<input class=\"ds-switch\" type=\"checkbox\" role=\"switch\" checked></label>",
+      "css": ".ds-row { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; width: 260px; color: #13201e; font-size: 15px; line-height: 1.45; cursor: pointer; } .ds-switch { appearance: none; flex: none; position: relative; margin: 0; width: 42px; height: 25px; border-radius: 13px; background: #62756f; cursor: pointer; transition: background-color 130ms; } .ds-switch::after { content: \"\"; position: absolute; top: 3px; left: 3px; width: 19px; height: 19px; border-radius: 10px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: translate 130ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-switch:checked { background: #17605a; } .ds-switch:checked::after { translate: 17px; } .ds-switch:disabled { opacity: 0.55; cursor: default; } .ds-switch:focus-visible { outline: 2px solid #13201e; outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { .ds-switch::after { transition: none; } }"
+    },
+    {
+      "name": "Seletor de canto",
+      "kind": "input",
+      "refersTo": "corner-picker",
+      "description": "Escolhe o canto do HUD. Caminho por teclado do arraste.",
+      "html": "<div class=\"ds-corners\" role=\"radiogroup\" aria-label=\"Posição\"><input type=\"radio\" name=\"ds-corner\" aria-label=\"Superior esquerdo\" checked><input type=\"radio\" name=\"ds-corner\" aria-label=\"Superior direito\"><input type=\"radio\" name=\"ds-corner\" aria-label=\"Inferior esquerdo\"><input type=\"radio\" name=\"ds-corner\" aria-label=\"Inferior direito\"></div>",
+      "css": ".ds-corners { display: grid; box-sizing: border-box; grid-template-columns: auto auto; justify-content: space-between; align-content: space-between; width: 124px; height: 74px; padding: 5px; border-radius: 3px; background: #0e1413; } .ds-corners input { appearance: none; box-sizing: border-box; margin: 0; width: 40px; height: 26px; border: 5px solid transparent; border-radius: 8px; background: #5d706b padding-box; cursor: pointer; transition: background-color 130ms; } .ds-corners input:hover { background-color: #8b9e99; } .ds-corners input:checked { background-color: #fff; } .ds-corners input:focus-visible { outline: 2px solid #fff; outline-offset: -2px; border-radius: 3px; }"
+    },
+    {
+      "name": "Controle de tamanho",
+      "kind": "input",
+      "description": "Escala do HUD, de 80% a 160%.",
+      "html": "<label class=\"ds-size\">Tamanho<output>100%</output><input type=\"range\" min=\"80\" max=\"160\" step=\"5\" value=\"100\" style=\"--fill:25%\" oninput=\"this.style.setProperty('--fill',(this.value-80)/.8+'%');this.previousElementSibling.value=this.value+'%'\"></label>",
+      "css": ".ds-size { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; display: grid; grid-template-columns: 1fr auto; gap: 6px; width: 260px; color: #13201e; font-size: 15px; line-height: 1.45; font-variant-numeric: tabular-nums; } .ds-size input { grid-column: 1 / 3; appearance: none; margin: 0; width: 100%; height: 25px; background: linear-gradient(90deg, #17605a var(--fill), #62756f var(--fill)) center / 100% 6px no-repeat; cursor: pointer; } .ds-size input::-webkit-slider-thumb { appearance: none; box-sizing: border-box; width: 21px; height: 21px; border: 3px solid #17605a; border-radius: 11px; background: #fff; } .ds-size input:focus-visible { outline: 2px solid #13201e; outline-offset: 3px; border-radius: 3px; }"
+    },
+    {
+      "name": "Aviso com botão",
+      "kind": "card",
+      "refersTo": "notice",
+      "description": "Diz o problema e traz a ação que resolve.",
+      "html": "<div class=\"ds-notice\"><p>O serviço está desligado, então o HUD não aparece no jogo.</p><button>Ligar serviço</button></div>",
+      "css": ".ds-notice { font-family: \"Atkinson Hyperlegible Next\", \"Segoe UI\", sans-serif; box-sizing: border-box; width: 260px; padding: 10px 12px 12px; border-radius: 3px; background: #0e1413; color: #fff; font-size: 15px; line-height: 1.45; } .ds-notice p { margin: 0; } .ds-notice button { font-family: inherit; border: none; margin-top: 8px; padding: 6px 12px 7px; border-radius: 3px; background: #fff; color: #0e1413; font-weight: 600; cursor: pointer; transition: background-color 130ms; } .ds-notice button:hover { background: #dfe8e5; } .ds-notice button:active { background: #a9bbb5; } .ds-notice button:disabled { background: #a9bbb5; cursor: default; } .ds-notice button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Legenda de filme",
+    "overview": "O HUD (as informações desenhadas sobre o jogo) se comporta como legenda de cinema. Placas quase pretas, texto claro, uma frase por linha. Ele surge quando tem algo a dizer e depois some. A tela em volta é clara e calma, em verde-névoa. Assim o contraste forte fica só nas placas.\n\nEste mundo recusa o painel escuro com neon e medidores. O que acontece é dito em palavras; o número serve de prova.\n\n**Onde vale hoje.** Só dentro da classe CSS `.legenda`, usada apenas na tela HUD (`src/screens/OverlayConfig.tsx`). As outras telas ainda usam os tokens escuros antigos de `src/tokens/tokens.css` e migram depois. Token é um valor de design com nome, como uma cor.\n\n**HUD nativo.** O HUD real, desenhado sobre o jogo por `crates/sable-overlay` com GDI (o desenho básico do Windows), ainda mostra o painel antigo. Para ele, os valores do HUD aqui são o alvo, não o estado atual. A prévia no app já usa esses valores.",
+    "keyCharacteristics": [
+      "Fundo claro, placas escuras, texto grande e legível.",
+      "Uma informação por placa. A placa tem a largura do texto.",
+      "Amarelo raro. Verde só nos controles.",
+      "Uma família de letra em tudo.",
+      "O HUD se arrasta com a mão e assenta no canto sem quicar."
+    ],
+    "rules": [
+      {
+        "name": "A Regra do Amarelo",
+        "body": "O amarelo anuncia o evento da travada. A explicação que vem depois é branca. A única exceção fixa é o nome Framelode. O amarelo nunca fica direto na névoa, onde o contraste é só 1,1:1; sobre placa é 14,6:1.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra do Verde",
+        "body": "Verde indica controle ligado, valor preenchido ou foco. Não é cor de texto nem de enfeite.",
+        "section": "colors"
+      },
+      {
+        "name": "A Regra do Plano",
+        "body": "Placas, avisos e prévia não têm sombra. Só a peça que desliza tem.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Faça cada informação do HUD em sua própria placa, com a largura do texto.",
+      "Faça a causa de uma travada em palavras, com \"Provável:\" quando não houver certeza.",
+      "Faça texto sobre placa em branco ou amarelo, e texto sobre névoa em Tinta (#13201e) ou Tinta suave (#33443f).",
+      "Faça o tamanho do HUD mudar só pelo `font-size`; as medidas internas ficam em `em`.",
+      "Faça um caminho por teclado para tudo que se arrasta.",
+      "Faça o rótulo \"dados de exemplo\" aparecer junto de números que não são reais."
+    ],
+    "donts": [
+      "Não faça painel escuro com neon, brilho ou medidores.",
+      "Não faça texto amarelo (#ffe27a) direto na névoa (#cfdbd6).",
+      "Não faça o HUD quicar nem o número rolar ao trocar de momento.",
+      "Não faça sombra ou desfoque para separar uma placa do fundo.",
+      "Não faça uso dos tokens escuros antigos em componentes dentro de `.legenda`.",
+      "Não faça uso destas regras como descrição das telas que ainda não migraram."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "b5c7c29b75e41b2bd56e07f87b9dcb941d657364bdc4cfa8763bdf413aa1f200"
+  }
+}

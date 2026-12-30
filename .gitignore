@@ -28,3 +28,6 @@ target/
 
 # Tauri external binaries (generated at build time)
 src-tauri/binaries/
+
+# Capturas de revisão visual (geradas)
+.impeccable/review/

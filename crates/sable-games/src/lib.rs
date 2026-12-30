@@ -166,7 +166,7 @@ fn parse_steam_manifest(path: &Path, apps_dir: &Path) -> Result<GameEntry> {
 }
 
 fn extract_vdf_value(line: &str) -> String {
-    let parts: Vec<&str> = line.splitn(4, '"').collect();
+    let parts: Vec<&str> = line.splitn(5, '"').collect();
     if parts.len() >= 4 {
         parts[3].to_string()
     } else {

@@ -26,7 +26,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
-            settings: Mutex::new(AppSettings::default()),
+            settings: Mutex::new(read_settings(&settings_path())),
             service_available: Mutex::new(false),
             overlay_process: Mutex::new(None),
         }
@@ -43,12 +43,7 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             // Apply start_minimized: hide the window immediately if the user saved that preference.
-            let settings_path = get_app_data_dir().join("config").join("settings.json");
-            let start_minimized = std::fs::read_to_string(&settings_path)
-                .ok()
-                .and_then(|s| serde_json::from_str::<sable_core::AppSettings>(&s).ok())
-                .map(|s| s.start_minimized)
-                .unwrap_or(false);
+            let start_minimized = app.state::<AppState>().settings.lock().unwrap().start_minimized;
             if start_minimized {
                 if let Some(win) = app.get_webview_window("main") {
                     win.hide().ok();
@@ -75,8 +70,16 @@ pub fn run() {
             cmd_launch_service,
             cmd_set_overlay_visible,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Sable application");
+        .build(tauri::generate_context!())
+        .expect("error while running Sable application")
+        .run(|app, event| {
+            // Sem o app aberto não há como esconder o HUD.
+            if let tauri::RunEvent::Exit = event {
+                if let Some(mut child) = app.state::<AppState>().overlay_process.lock().unwrap().take() {
+                    let _ = child.kill();
+                }
+            }
+        });
 }
 
 // ─── Commands ─────────────────────────────────────────────────────────────────
@@ -255,10 +258,26 @@ fn parse_uuid(s: &str) -> Result<uuid::Uuid, String> {
     uuid::Uuid::parse_str(s).map_err(|e| format!("Invalid UUID '{s}': {e}"))
 }
 
+fn settings_path() -> std::path::PathBuf {
+    get_app_data_dir().join("config").join("settings.json")
+}
+
+/// Sem isto a primeira gravação trocaria as preferências salvas pelo padrão.
+fn read_settings(path: &std::path::Path) -> AppSettings {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return AppSettings::default();
+    };
+    serde_json::from_str(&text).unwrap_or_else(|e| {
+        tracing::warn!("Ignoring unreadable settings file: {e}");
+        AppSettings::default()
+    })
+}
+
 fn save_settings_to_disk(settings: &AppSettings) -> anyhow::Result<()> {
-    let dir = get_app_data_dir().join("config");
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join("settings.json");
+    let path = settings_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let content = serde_json::to_string_pretty(settings)?;
     std::fs::write(path, content)?;
     Ok(())
@@ -389,4 +408,31 @@ async fn cmd_launch_service() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_settings_survive_a_restart() {
+        let path = std::env::temp_dir().join(format!("sable-settings-{}.json", std::process::id()));
+        // Mesmo formato que a tela manda em cmd_save_settings.
+        std::fs::write(
+            &path,
+            r#"{"launch_on_startup":true,"start_minimized":false,"auto_apply_presets":false,
+                "telemetry_interval_ms":1000,"expert_mode":false,"theme":"dark",
+                "overlay":{"enabled":true,"position":"BottomRight","scale":1.3,"opacity":0.85,
+                "show_fps":true,"show_frametime":false,"show_gpu_usage":true,"show_cpu_usage":true,
+                "show_gpu_temp":true,"show_vram":true,"show_ram":false,"streamer_mode":true,"bg_fill":true}}"#,
+        )
+        .unwrap();
+        let settings = read_settings(&path);
+        std::fs::remove_file(&path).unwrap();
+
+        assert!(settings.launch_on_startup);
+        assert_eq!(settings.overlay.position, sable_core::OverlayPosition::BottomRight);
+        assert!(settings.overlay.streamer_mode);
+        assert!(!read_settings(&path).launch_on_startup, "sem arquivo, usa o padrão");
+    }
 }

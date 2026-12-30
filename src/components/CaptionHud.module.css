@@ -1,0 +1,94 @@
+/* Medidas em `em`: o tamanho do HUD é só o font-size, proporcional à prévia para caber sempre. */
+.hud {
+  font-size: calc(min(3.8cqh, 2.6cqw) * var(--scale));
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: max-content;
+  color: #fff;
+  line-height: 1.3;
+  pointer-events: none;
+  user-select: none;
+}
+
+.compact { font-size: 12cqh; }
+
+.hud[data-position^="Top"] { top: 1.1em; }
+.hud[data-position^="Bottom"] { bottom: 1.1em; flex-direction: column-reverse; }
+.hud[data-position$="Left"] { left: 1.1em; }
+.hud[data-position$="Right"] { right: 1.1em; align-items: flex-end; }
+
+.fps,
+.line span {
+  display: block;
+  width: max-content;
+  border-radius: 0.14em;
+  background: rgb(11 16 15 / 0.9);
+}
+
+.fps {
+  padding: 0 0.55em 0.12em;
+  color: #c9d4d1;
+  font-size: 0.82em;
+}
+
+.fps b {
+  color: #fff;
+  font-size: 2.55em;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* A linha abre e fecha na mesma pilha: o painel cresce em vez de trocar. */
+.line {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--exit) ease-out,
+    opacity var(--exit) linear,
+    visibility 0s var(--exit);
+}
+
+.line > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.line span {
+  max-width: 21em;
+  text-wrap: balance;
+  margin-block: 0.18em 0;
+  padding: 0.1em 0.55em 0.18em;
+}
+
+.hud[data-position^="Bottom"] .line span { margin-block: 0 0.18em; }
+
+.line[data-on="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--enter) var(--ease),
+    opacity var(--exit) linear,
+    visibility 0s;
+}
+
+.line .accent { color: var(--caption); }
+
+.draggable [data-plate] {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+
+.draggable:active [data-plate] { cursor: grabbing; }
+
+@media (prefers-reduced-motion: reduce) {
+  .line,
+  .line[data-on="true"] {
+    transition: opacity 150ms linear, visibility 0s;
+  }
+}
