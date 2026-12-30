@@ -46,7 +46,12 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - O jogo ficou travado em 30 FPS nessa tela, com a GPU a 10%. Falta medir em partida, com carga alta.
 - A contagem de shaders compilados funciona (até 5,4 no carregamento, 0 depois): serve para o motivo "o jogo preparava gráficos novos".
 - O FPS do ADLX só aparece com o jogo na frente.
-- Falta: o segundo jogo, em Vulkan (CS2 com `-insecure -vulkan` e bots; espera o sim). Sem ele a etapa não está aprovada. Comando: `cargo run -p sable-presentmon --example probe -- <pid>`.
+- **CS2 em Vulkan (bots, `-insecure`, 30/12/2026): FPS REPROVADO.** O PresentMon marcou 160 FPS; o sensor da AMD, 396; o ETW do Sable, 396,5. VRAM (0,01%), temperatura (0,04%), clock (1,6%) e uso (3 pontos) passaram.
+- É perda de quadros do PresentMon 2.6.1, não erro de leitura nosso: o programa de linha de comando dele perde igual, com fila maior, sem rastreio de tela, sem rastreio de GPU e com as métricas antigas. Os eventos crus do Windows mostram 1.717 quadros em 5,9 s, todos com sucesso e numa só swapchain.
+- FPS alto não é a causa: um gerador de quadros em DirectX 11, no mesmo modo de tela (Composed: Flip), deu 280, 400 e 992 para 280, 400 e 1.000 reais; o ETW do Sable acertou os três. Não testado: CS2 em DirectX 11, outro jogo em Vulkan e outra placa. Por isso "Vulkan na AMD" é a suspeita, não a prova.
+- Tempo por quadro, tempo de GPU e atraso até a tela do PresentMon também não valem nesse caso, porque saem dos mesmos quadros.
+- **Proposta (espera decisão):** motor misto. FPS e tempo de quadro continuam no ETW do Sable; sensores e motivo da travada vêm do PresentMon. Se as duas contagens de FPS divergirem mais de 5%, os dados por quadro do PresentMon aparecem como "—". Muda a linha acima que manda apagar o ETW próprio.
+- Comando: `cargo run -p sable-presentmon --example probe -- <pid>`.
 
 ### 2. Produto e direção visual
 - Pode andar antes da medição da etapa 1: não depende do motor.

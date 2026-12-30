@@ -14,3 +14,4 @@
 - VRAM do PresentMon na AMD vem em MiB × 1.000.000, não em bytes: divida por 1e6. `crates/sable-presentmon`.
 - Se o `sable-overlay.exe` cair sozinho, o app acha que ele ainda está aberto e não religa até desligar e ligar o HUD. `src-tauri/src/lib.rs`, `cmd_set_overlay_visible`.
 - Botão de janela novo no Tauri precisa da permissão em `src-tauri/capabilities/default.json`; no navegador não dá erro.
+- PresentMon 2.6.1 perde ~60% dos quadros do CS2 em Vulkan (RX 9070): 160 FPS contra 396 reais. Não use o FPS dele sem comparar com o ETW do Sable. Detalhe em `docs/plano-fase-1.md`, etapa 1.
