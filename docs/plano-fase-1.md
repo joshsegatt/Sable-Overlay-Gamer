@@ -7,7 +7,7 @@ Fase 1: um HUD com números certos, bonito e calmo, e um app que controla ele de
 
 1. Abrir o jogo mostra o HUD sozinho, no monitor certo.
 2. Um atalho alterna entre mínimo, completo e escondido.
-3. FPS atual, 1% low, frametime, uso e temperatura corretos.
+3. FPS atual, 1% low, frametime, uso e temperatura da GPU corretos. Temperatura da CPU fica fora: exige driver extra.
 4. Quando trava, aparece o motivo provável. Sem evidência, aparece "não sei".
 5. FPS real separado do gerado por FSR/DLSS, quando o jogo ou driver informa isso.
 6. Mudar o visual no app muda o HUD na hora.
@@ -35,12 +35,22 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - Confere se funciona sem admin, quais métricas a RX 9070 entrega, se o FPS gerado aparece e o tamanho do serviço.
 - **Passa se** FPS ficar a até 2% e VRAM a até 5% da referência. Reprovou, vai para o plano B.
 
+**Parcial (29/12/2026, RX 9070, PresentMon 2.6.1, sem jogo):**
+- O serviço instalado ocupa 5,2 MB em disco. O cliente do Sable conecta sem admin (usuário já no grupo Performance Log Users; falta testar fora dele).
+- A API declara disponíveis: FPS apresentado, exibido e do jogo, tipo de frame, uso, temperatura, clock e VRAM da GPU, uso e clock da CPU, compilação de shader. Valores ainda não medidos.
+- Indisponíveis aqui: consumo e limites de energia e temperatura da GPU, temperatura da CPU.
+- Falta: medir nos dois jogos (`cargo run -p sable-presentmon --example probe -- <pid>`).
+
 ### 2. Produto e direção visual
+- Pode andar antes da medição da etapa 1: não depende do motor.
+- Nome novo: **Framelode** (escolhido em 29/12/2026). Falta conferir INPI e EUIPO antes de gastar com marca.
 - `PRODUCT.md` pelo `/impeccable init`, com a sua confirmação.
 - Rodada da impeccable com 3 esboços diferentes de HUD + app. Você escolhe olhando.
 - O `DESIGN.md` é gravado a partir do que foi construído, como a impeccable pede.
 
 ### 3. App ligado de verdade
+- Troca do nome num PR próprio, antes do resto: app, executáveis, repositório e pasta de dados.
+- Quem usou a beta não perde nada: ajustes e registros de "desfazer" são copiados da pasta antiga, que não é apagada.
 - Um só contrato entre Rust e tela, com teste que falha se os formatos divergirem.
 - Ajustes lidos do disco e aplicados na hora, sem botão "salvar".
 - Ícone na bandeja, abrir e fechar o HUD, uma instância só.
@@ -54,7 +64,7 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 ### 5. HUD novo
 - Desenho com Windows Composition e Direct2D: transparência real, texto nítido em qualquer escala, animação feita pelo compositor do Windows.
 - Modos mínimo, completo e escondido. Atalho configurável.
-- Motivo da travada por regras com dados: shader, VRAM cheia, CPU, GPU, limite de temperatura ou energia.
+- Motivo da travada por regras com dados: shader, VRAM cheia, CPU ou GPU no limite. Temperatura e energia só entram se a biblioteca da AMD (ADLX) entregar o dado.
 - Limite conhecido: tela cheia exclusiva não mostra o HUD. O app avisa e sugere janela sem borda.
 
 ### 6. App redesenhado
@@ -68,7 +78,7 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 
 ### 8. Fechamento
 - 5 jogos reais, instalador limpo, desinstalação sem sobra.
-- Atualizador apontando para as releases do GitHub, não para `sable.app`.
+- Atualizador apontando para as releases do GitHub, não para `sable.app` (domínio registrado por terceiros ou à venda; confirmar).
 - CI rodando teste, tipo e build em todo PR (hoje só roda ao criar tag).
 
 ## Design e movimento
@@ -110,7 +120,7 @@ As ferramentas automáticas da impeccable medem web. No HUD, que é nativo, a re
 
 - **PresentMon não entregar algo na AMD:** é por isso que a etapa 1 vem antes de tudo.
 - **Motivo errado da travada:** sempre "provável", com o dado que sustenta.
-- **Anti-cheat:** não injetar reduz o risco, mas não garante nada. Testar em jogo offline antes de online.
+- **Anti-cheat:** não injetar reduz o risco, mas não garante nada. Testar em jogo offline antes de online, e nunca com a FACEIT aberta até sabermos como ela reage.
 - **Instalador sem assinatura:** o Windows mostra aviso. Certificado custa dinheiro e fica para sua decisão na etapa 8.
 
 ## Como desfazer

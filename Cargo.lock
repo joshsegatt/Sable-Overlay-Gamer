@@ -3301,6 +3301,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "sable-core",
+ "sable-games",
  "serde",
  "thiserror 1.0.69",
  "tracing",
@@ -3346,6 +3347,15 @@ dependencies = [
  "thiserror 1.0.69",
  "tracing",
  "tracing-subscriber",
+ "windows",
+]
+
+[[package]]
+name = "sable-presentmon"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "sable-etw",
  "windows",
 ]
 
