@@ -70,7 +70,7 @@ export function Settings() {
     if (result.available) {
       setUpdateStatus(`v${result.version} available — restart to install`);
     } else {
-      setUpdateStatus('Sable is up to date');
+      setUpdateStatus('Framelode is up to date');
     }
   }, []);
 
@@ -97,13 +97,13 @@ export function Settings() {
         <div className={s.card}>
           <Toggle
             label="Launch on startup"
-            description="Start Sable automatically when Windows boots"
+            description="Start Framelode automatically when Windows boots"
             checked={local.launch_on_startup}
             onChange={v => update({ launch_on_startup: v })}
           />
           <Toggle
             label="Start minimized"
-            description="Open Sable to the system tray on launch"
+            description="Open Framelode to the system tray on launch"
             checked={local.start_minimized}
             onChange={v => update({ start_minimized: v })}
           />
@@ -196,7 +196,7 @@ export function Settings() {
               className={s.btnGhost}
               style={{ alignSelf: 'flex-start', fontSize: 'var(--text-xs)', padding: '6px 14px' }}
               onClick={() => {
-                localStorage.removeItem('sable_consent');
+                localStorage.removeItem('framelode_consent');
                 window.location.reload();
               }}
             >
@@ -210,7 +210,7 @@ export function Settings() {
         <span className={s.sectionTitle}>Updates</span>
         <div className={s.card} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
           <div>
-            <p style={{ fontSize: 'var(--text-sm)', fontWeight: 500, color: 'var(--color-text-primary)', margin: 0 }}>Sable v{APP_VERSION}</p>
+            <p style={{ fontSize: 'var(--text-sm)', fontWeight: 500, color: 'var(--color-text-primary)', margin: 0 }}>Framelode v{APP_VERSION}</p>
             <p style={{ fontSize: 'var(--text-xs)', color: statusColor, margin: '2px 0 0' }}>
               {updateStatus ?? 'Check for the latest version'}
             </p>

@@ -41,7 +41,7 @@ Grava o que aconteceu, aponta a causa provável com o dado que a sustenta e comp
 
 ## Brand Commitments
 
-- Nome: Framelode (antes, Sable). O código ainda usa o nome antigo.
+- Nome: Framelode (antes, Sable). O repositório no GitHub ainda usa o nome antigo.
 - Português do Brasil e inglês, nunca misturados na mesma tela.
 - Grátis e de código aberto.
 - Design e movimento no nível da Apple, pedido do dono do produto.

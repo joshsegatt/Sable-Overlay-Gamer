@@ -1,10 +1,12 @@
-// sable Tauri backend — IPC bridge between React UI and sable-service
+// framelode Tauri backend — IPC bridge between React UI and framelode-service
 //
 // All commands go through the service via named pipe for maximum isolation.
 // The Tauri process itself runs without elevated privileges.
-// Elevated operations are performed by sable-service.exe (separate process).
+// Elevated operations are performed by framelode-service.exe (separate process).
 
-use sable_core::{AppSettings, OverlayConfig, ServiceRequest, ServiceResponse};
+use framelode_core::{
+    came_from_beta, data_dir, migrate_beta_data, AppSettings, OverlayConfig, ServiceRequest, ServiceResponse, PIPE_NAME,
+};
 use std::process::Child;
 use std::sync::Mutex;
 use tauri::{Manager, State};
@@ -13,7 +15,6 @@ use windows::Win32::System::Registry::{
     RegOpenKeyExW, RegSetValueExW,
 };
 
-const PIPE_NAME: &str = r"\\.\pipe\sable";
 
 // ─── App State ────────────────────────────────────────────────────────────────
 
@@ -37,13 +38,24 @@ impl Default for AppState {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Antes de ler os ajustes, que já podem ser os da beta.
+    if let Err(e) = migrate_beta_data() {
+        tracing::warn!("Beta data not fully copied, will retry on next start: {e}");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState::default())
         .setup(|app| {
             // Apply start_minimized: hide the window immediately if the user saved that preference.
-            let start_minimized = app.state::<AppState>().settings.lock().unwrap().start_minimized;
+            let settings = app.state::<AppState>().settings.lock().unwrap().clone();
+            // Quem vem da beta tem a entrada antiga no Windows, que abriria o Sable.
+            if settings.launch_on_startup && !cfg!(debug_assertions) {
+                if let Err(e) = set_launch_on_startup(true) {
+                    tracing::warn!("Failed to refresh launch_on_startup: {e}");
+                }
+            }
+            let start_minimized = settings.start_minimized;
             if start_minimized {
                 if let Some(win) = app.get_webview_window("main") {
                     win.hide().ok();
@@ -66,12 +78,13 @@ pub fn run() {
             cmd_get_overlay_config,
             cmd_set_overlay_config,
             cmd_get_settings,
+            cmd_came_from_beta,
             cmd_save_settings,
             cmd_launch_service,
             cmd_set_overlay_visible,
         ])
         .build(tauri::generate_context!())
-        .expect("error while running Sable application")
+        .expect("error while running Framelode application")
         .run(|app, event| {
             // Sem o app aberto não há como esconder o HUD.
             if let tauri::RunEvent::Exit = event {
@@ -171,6 +184,11 @@ async fn cmd_get_settings(state: State<'_, AppState>) -> Result<serde_json::Valu
 }
 
 #[tauri::command]
+fn cmd_came_from_beta() -> bool {
+    came_from_beta()
+}
+
+#[tauri::command]
 async fn cmd_save_settings(
     settings: serde_json::Value,
     state: State<'_, AppState>,
@@ -198,7 +216,7 @@ fn service_call_json(req: ServiceRequest) -> Result<serde_json::Value, String> {
         Err(_) => {
             // Service offline — return a typed rejection so the frontend safeInvoke
             // falls back to its typed empty value instead of casting {offline:true}.
-            Err("Service offline — start sable-service.exe with administrator privileges".to_string())
+            Err("Service offline — start framelode-service.exe with administrator privileges".to_string())
         }
     }
 }
@@ -223,7 +241,7 @@ fn call_service(req: ServiceRequest) -> anyhow::Result<ServiceResponse> {
     };
 
     if pipe.is_invalid() {
-        anyhow::bail!("sable-service is not running");
+        anyhow::bail!("framelode-service is not running");
     }
 
     let encoded = bincode::serialize(&req)?;
@@ -259,7 +277,7 @@ fn parse_uuid(s: &str) -> Result<uuid::Uuid, String> {
 }
 
 fn settings_path() -> std::path::PathBuf {
-    get_app_data_dir().join("config").join("settings.json")
+    data_dir().join("config").join("settings.json")
 }
 
 /// Sem isto a primeira gravação trocaria as preferências salvas pelo padrão.
@@ -283,22 +301,14 @@ fn save_settings_to_disk(settings: &AppSettings) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn get_app_data_dir() -> std::path::PathBuf {
-    if let Ok(p) = std::env::var("APPDATA") {
-        std::path::PathBuf::from(p).join("Sable")
-    } else {
-        std::path::PathBuf::from(r"C:\Users\Default\AppData\Roaming\Sable")
-    }
-}
-
-/// Write or delete the Sable entry in HKCU Run to control startup with Windows.
+/// Write or delete the Framelode entry in HKCU Run to control startup with Windows.
 fn set_launch_on_startup(enabled: bool) -> anyhow::Result<()> {
     use windows::core::PCWSTR;
 
     let run_key: Vec<u16> = "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\0"
         .encode_utf16()
         .collect();
-    let value_name: Vec<u16> = "Sable\0".encode_utf16().collect();
+    let value_name: Vec<u16> = "Framelode\0".encode_utf16().collect();
     let mut hkey = HKEY::default();
 
     unsafe {
@@ -333,6 +343,8 @@ fn set_launch_on_startup(enabled: bool) -> anyhow::Result<()> {
             // Ignore error if the value doesn't exist
             let _ = RegDeleteValueW(hkey, PCWSTR(value_name.as_ptr()));
         }
+        let beta: Vec<u16> = "Sable\0".encode_utf16().collect();
+        let _ = RegDeleteValueW(hkey, PCWSTR(beta.as_ptr()));
         let _ = RegCloseKey(hkey).ok();
     }
     Ok(())
@@ -353,9 +365,9 @@ async fn cmd_set_overlay_visible(
                     .ok()
                     .and_then(|p| p.parent().map(|p| p.to_path_buf()))
                     .unwrap_or_default();
-                let overlay_exe = exe_dir.join("sable-overlay.exe");
+                let overlay_exe = exe_dir.join("framelode-overlay.exe");
                 if !overlay_exe.exists() {
-                    return Err("sable-overlay.exe not found next to app binary".to_string());
+                    return Err("framelode-overlay.exe not found next to app binary".to_string());
                 }
                 match std::process::Command::new(&overlay_exe).spawn() {
                     Ok(child) => { *proc = Some(child); }
@@ -368,7 +380,7 @@ async fn cmd_set_overlay_visible(
     Ok(())
 }
 
-/// Request elevation and launch sable-service.exe using ShellExecuteW runas.
+/// Request elevation and launch framelode-service.exe using ShellExecuteW runas.
 #[tauri::command]
 async fn cmd_launch_service() -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -381,9 +393,9 @@ async fn cmd_launch_service() -> Result<(), String> {
         .ok_or_else(|| "Cannot determine exe directory".to_string())?
         .to_path_buf();
 
-    let service_path = exe_dir.join("sable-service.exe");
+    let service_path = exe_dir.join("framelode-service.exe");
     if !service_path.exists() {
-        return Err("sable-service.exe not found next to app binary".to_string());
+        return Err("framelode-service.exe not found next to app binary".to_string());
     }
 
     let path_wide: Vec<u16> = service_path
@@ -416,7 +428,7 @@ mod tests {
 
     #[test]
     fn saved_settings_survive_a_restart() {
-        let path = std::env::temp_dir().join(format!("sable-settings-{}.json", std::process::id()));
+        let path = std::env::temp_dir().join(format!("framelode-settings-{}.json", std::process::id()));
         // Mesmo formato que a tela manda em cmd_save_settings.
         std::fs::write(
             &path,
@@ -431,7 +443,7 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
 
         assert!(settings.launch_on_startup);
-        assert_eq!(settings.overlay.position, sable_core::OverlayPosition::BottomRight);
+        assert_eq!(settings.overlay.position, framelode_core::OverlayPosition::BottomRight);
         assert!(settings.overlay.streamer_mode);
         assert!(!read_settings(&path).launch_on_startup, "sem arquivo, usa o padrão");
     }

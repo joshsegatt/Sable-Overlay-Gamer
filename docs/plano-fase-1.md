@@ -1,4 +1,4 @@
-# Sable: plano da fase 1
+# Framelode: plano da fase 1
 
 Rumo: a caixa-preta do jogo (grava, diz por que travou, prova se melhorou).
 Fase 1: um HUD com números certos, bonito e calmo, e um app que controla ele de verdade.
@@ -20,14 +20,14 @@ Fora da fase 1: replay dos últimos 30 s, sugestão de ajuste, comunidade, inje�
 Hoje: app + serviço próprio como admin + HUD.
 Proposta: app + HUD, os dois sem admin, com **motor misto** (decidido em 30/12/2026):
 
-- **ETW do Sable:** FPS, 1% low e tempo de quadro. Acertou em todos os testes da etapa 1.
+- **ETW do Framelode:** FPS, 1% low e tempo de quadro. Acertou em todos os testes da etapa 1.
 - **PresentMon (Intel, MIT):** sensores da GPU e da CPU, shaders compilados, tempo de GPU, atraso até a tela e FPS gerado.
 - **Regra de confiança:** as duas contagens de FPS são comparadas na mesma janela de tempo. Se divergirem mais de 5%, os dados por quadro do PresentMon (tempo de GPU, atraso, FPS gerado) viram "—" com o motivo, e não entram na causa da travada. Os sensores continuam. A contagem de shaders também some nesse caso, até confirmarmos que ela não depende dos quadros perdidos.
 
-- O PresentMon lê os sensores com o serviço dele. Some o serviço elevado do Sable e, com ele, o pipe aberto a qualquer usuário.
+- O PresentMon lê os sensores com o serviço dele. Some o serviço elevado do Framelode e, com ele, o pipe aberto a qualquer usuário.
 - O HUD lê os dados e grava a sessão. O app (Tauri) cuida de bandeja, ajustes e histórico.
-- O código próprio de NVAPI e PDH é apagado depois que os sensores do PresentMon estiverem ligados no app. O `sable-etw` fica.
-- O `sable-etw` precisa de um conserto antes de ir para o HUD: hoje a média cobre até 3.600 quadros; tem que cobrir o último segundo.
+- O código próprio de NVAPI e PDH é apagado depois que os sensores do PresentMon estiverem ligados no app. O `framelode-etw` fica.
+- O `framelode-etw` precisa de um conserto antes de ir para o HUD: hoje a média cobre até 3.600 quadros; tem que cobrir o último segundo.
 - Em aberto: contar quadros sem admin exige o usuário no grupo Performance Log Users do Windows. O instalador teria que incluir a pessoa, com aviso claro. Decidir antes da etapa 5.
 - O PresentMon tem um módulo de instalação só do serviço, sem a interface dele. O tamanho final é medido na etapa 1.
 
@@ -42,22 +42,22 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - **Passa se** FPS ficar a até 2% e VRAM a até 5% da referência. Reprovou, vai para o plano B.
 
 **Parcial (29/12/2026, RX 9070, PresentMon 2.6.1, sem jogo):**
-- O serviço instalado ocupa 5,2 MB em disco. O cliente do Sable conecta sem admin (usuário já no grupo Performance Log Users; falta testar fora dele).
+- O serviço instalado ocupa 5,2 MB em disco. O cliente do Framelode conecta sem admin (usuário já no grupo Performance Log Users; falta testar fora dele).
 - A API declara disponíveis: FPS apresentado, exibido e do jogo, tipo de frame, uso, temperatura, clock e VRAM da GPU, uso e clock da CPU, compilação de shader. Valores ainda não medidos.
 - Indisponíveis aqui: consumo e limites de energia e temperatura da GPU, temperatura da CPU.
-- Cena 3D no Chrome (Direct3D pelo WebGL, 280 e 70 FPS), 10 s cada, contra o contador da própria cena e os sensores do driver da AMD (ADLX): FPS a 0,06%, temperatura a 0,2%, clock a até 2%, uso a até 0,5 ponto. O ETW do Sable também bateu (0,04%).
+- Cena 3D no Chrome (Direct3D pelo WebGL, 280 e 70 FPS), 10 s cada, contra o contador da própria cena e os sensores do driver da AMD (ADLX): FPS a 0,06%, temperatura a 0,2%, clock a até 2%, uso a até 0,5 ponto. O ETW do Framelode também bateu (0,04%).
 - VRAM: o PresentMon devolve o valor da AMD (MiB) multiplicado por 1.000.000. Dividir por 1.000.000 dá o número exato do painel; por 1.048.576 sai 4,63% a menos.
 - O ADLX entrega o consumo da placa (65 W na cena), que o PresentMon não dá aqui.
-- **Nightreign (DirectX 12), 2 medidas de 20 s, sem entrar em partida:** VRAM a 0% e temperatura a até 0,3% do sensor da AMD. FPS 30,0 contra 30,0 do ETW do Sable; o painel da AMD marca 29 porque corta a parte decimal (29,99), então sozinho não prova os 2%. Uso a cerca de 1 ponto e clock a 3% na média.
+- **Nightreign (DirectX 12), 2 medidas de 20 s, sem entrar em partida:** VRAM a 0% e temperatura a até 0,3% do sensor da AMD. FPS 30,0 contra 30,0 do ETW do Framelode; o painel da AMD marca 29 porque corta a parte decimal (29,99), então sozinho não prova os 2%. Uso a cerca de 1 ponto e clock a 3% na média.
 - O jogo ficou travado em 30 FPS nessa tela, com a GPU a 10%. Falta medir em partida, com carga alta.
 - A contagem de shaders compilados funciona (até 5,4 no carregamento, 0 depois): serve para o motivo "o jogo preparava gráficos novos".
 - O FPS do ADLX só aparece com o jogo na frente.
-- **CS2 em Vulkan (bots, `-insecure`, 30/12/2026): FPS REPROVADO.** O PresentMon marcou 160 FPS; o sensor da AMD, 396; o ETW do Sable, 396,5. VRAM (0,01%), temperatura (0,04%), clock (1,6%) e uso (3 pontos) passaram.
+- **CS2 em Vulkan (bots, `-insecure`, 30/12/2026): FPS REPROVADO.** O PresentMon marcou 160 FPS; o sensor da AMD, 396; o ETW do Framelode, 396,5. VRAM (0,01%), temperatura (0,04%), clock (1,6%) e uso (3 pontos) passaram.
 - É perda de quadros do PresentMon 2.6.1, não erro de leitura nosso: o programa de linha de comando dele perde igual, com fila maior, sem rastreio de tela, sem rastreio de GPU e com as métricas antigas. Os eventos crus do Windows mostram 1.717 quadros em 5,9 s, todos com sucesso e numa só swapchain.
-- FPS alto não é a causa: um gerador de quadros em DirectX 11, no mesmo modo de tela (Composed: Flip), deu 280, 400 e 992 para 280, 400 e 1.000 reais; o ETW do Sable acertou os três. Não testado: CS2 em DirectX 11, outro jogo em Vulkan e outra placa. Por isso "Vulkan na AMD" é a suspeita, não a prova.
+- FPS alto não é a causa: um gerador de quadros em DirectX 11, no mesmo modo de tela (Composed: Flip), deu 280, 400 e 992 para 280, 400 e 1.000 reais; o ETW do Framelode acertou os três. Não testado: CS2 em DirectX 11, outro jogo em Vulkan e outra placa. Por isso "Vulkan na AMD" é a suspeita, não a prova.
 - Tempo por quadro, tempo de GPU e atraso até a tela do PresentMon também não valem nesse caso, porque saem dos mesmos quadros.
 - **Decisão (30/12/2026):** motor misto, descrito em Arquitetura. Continua sem medição: jogo pesado em partida, placa NVIDIA ou Intel e CS2 em DirectX 11. Entram nos 5 jogos da etapa 8.
-- Comando: `cargo run -p sable-presentmon --example probe -- <pid>`.
+- Comando: `cargo run -p framelode-presentmon --example probe -- <pid>`.
 
 ### 2. Produto e direção visual
 - Pode andar antes da medição da etapa 1: não depende do motor.

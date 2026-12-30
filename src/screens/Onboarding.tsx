@@ -7,8 +7,8 @@ const TOTAL_STEPS = 4;
 
 const STEPS = [
   {
-    title: 'Welcome to Sable',
-    desc: 'Sable is a premium Windows gaming optimizer built for serious PC gamers. It gives you real GPU telemetry, honest system optimization, and a clean in-game overlay — without the bloat.',
+    title: 'Welcome to Framelode',
+    desc: 'Framelode is a premium Windows gaming optimizer built for serious PC gamers. It gives you real GPU telemetry, honest system optimization, and a clean in-game overlay — without the bloat.',
     bullets: [
       'Real-time GPU, CPU, and frametime metrics',
       'One-click optimization presets with full rollback',
@@ -17,7 +17,7 @@ const STEPS = [
   },
   {
     title: 'How optimization works',
-    desc: 'All presets are annotated with risk levels and applied with a full rollback snapshot. Every change is reversible in one click. Sable never makes changes it cannot undo.',
+    desc: 'All presets are annotated with risk levels and applied with a full rollback snapshot. Every change is reversible in one click. Framelode never makes changes it cannot undo.',
     bullets: [
       'Low-risk presets only touch well-known Windows settings',
       'Medium-risk presets require elevated service to be running',
@@ -26,7 +26,7 @@ const STEPS = [
   },
   {
     title: 'Start the service (optional)',
-    desc: "For GPU telemetry and preset application, Sable's background service must be running. You can start it now or do it later from System settings.",
+    desc: "For GPU telemetry and preset application, Framelode's background service must be running. You can start it now or do it later from System settings.",
     bullets: [
       'Service runs at ~15 MB RAM — no idle CPU cost',
       'Communicates over a local named pipe (localhost only)',
@@ -35,7 +35,7 @@ const STEPS = [
   },
   {
     title: 'Privacy & data collection',
-    desc: 'Sable collects hardware telemetry (GPU, CPU, frametime) locally on your device to power the optimizer and overlay. No data is sent to external servers without your explicit consent.',
+    desc: 'Framelode collects hardware telemetry (GPU, CPU, frametime) locally on your device to power the optimizer and overlay. No data is sent to external servers without your explicit consent.',
     bullets: [
       'All telemetry stays on-device — never uploaded automatically',
       'No account required — no email, no tracking',
@@ -71,7 +71,7 @@ export function Onboarding() {
     <div className={s.page}>
       <div className={s.card}>
         <div className={s.logo}>
-          <span className={s.accent}>S</span>able
+          <span className={s.accent}>F</span>ramelode
         </div>
 
         <div className={s.steps}>
@@ -104,7 +104,7 @@ export function Onboarding() {
                 onChange={e => setConsentChecked(e.target.checked)}
               />
               <span className={s.consentText}>
-                I understand and agree to Sable's{' '}
+                I understand and agree to Framelode's{' '}
                 <span className={s.consentLink}>local-only data collection policy</span>.
                 I can change this at any time in Settings.
               </span>

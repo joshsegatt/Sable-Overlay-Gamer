@@ -46,7 +46,7 @@ export function SystemInfo() {
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-warning)', fontWeight: 500 }}>
-                ⚠ Sable service is not running
+                ⚠ Framelode service is not running
               </p>
               <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
                 The service runs elevated to collect hardware data and apply optimizations.
@@ -102,7 +102,7 @@ export function SystemInfo() {
         <div className={s.emptyState}>
           <span className={s.emptyIcon}>🖥</span>
           <span className={s.emptyText}>
-            {serviceOnline ? 'Loading…' : 'Start the Sable service to view system info.'}
+            {serviceOnline ? 'Loading…' : 'Start the Framelode service to view system info.'}
           </span>
         </div>
       )}

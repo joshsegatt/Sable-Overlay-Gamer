@@ -187,7 +187,7 @@ export function Dashboard() {
 
       {/* Right Panel: Actions & Optimization */}
       <div className={s.rightPanel}>
-        <div className={s.sectionTitle}>SABLE CORE</div>
+        <div className={s.sectionTitle}>FRAMELODE CORE</div>
         
         <button className={s.optimizeBtn} onClick={() => navigate('/optimizer')}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
@@ -215,7 +215,7 @@ export function Dashboard() {
             </svg>
             CONFIGURAÇÕES DO SISTEMA
           </button>
-          <div className={s.hwSub} style={{ textAlign: 'center', opacity: 0.5 }}>Sable Pro Beta v0.1.0</div>
+          <div className={s.hwSub} style={{ textAlign: 'center', opacity: 0.5 }}>Framelode Beta v0.1.0</div>
         </div>
       </div>
     </main>
