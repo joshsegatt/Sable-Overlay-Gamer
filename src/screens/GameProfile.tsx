@@ -1,9 +1,10 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useGamesStore } from '../stores/gamesStore';
 import { usePresetsStore } from '../stores/presetsStore';
 import { PresetCard } from '../components/PresetCard';
 import { useToast } from '../components/ToastNotification';
+import { explain } from '../lib/missing';
 import s from './shared.module.css';
 
 export function GameProfile() {
@@ -11,15 +12,17 @@ export function GameProfile() {
   const navigate = useNavigate();
   const games = useGamesStore(st => st.games);
   const game = games.find(g => g.id === id);
-  const { presets, apply, rollback, applyingId, rollingBackId } = usePresetsStore();
+  const { presets, fetch, apply, rollback, applyingId, rollingBackId } = usePresetsStore();
   const { toast } = useToast();
+
+  useEffect(() => { fetch(); }, [fetch]);
 
   const handleApply = useCallback(async (presetId: string, presetName: string) => {
     try {
       await apply(presetId);
       toast(`"${presetName}" applied — rollback available`, 'success');
-    } catch {
-      toast(`Failed to apply "${presetName}"`, 'error');
+    } catch (e) {
+      toast(`Failed to apply "${presetName}": ${explain(String(e))}`, 'error');
     }
   }, [apply, toast]);
 
@@ -27,8 +30,8 @@ export function GameProfile() {
     try {
       await rollback(presetId);
       toast(`"${presetName}" rolled back`, 'info');
-    } catch {
-      toast(`Failed to roll back "${presetName}"`, 'error');
+    } catch (e) {
+      toast(`Failed to roll back "${presetName}": ${explain(String(e))}`, 'error');
     }
   }, [rollback, toast]);
 

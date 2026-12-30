@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useBenchmarkStore } from '../stores/benchmarkStore';
+import { useAppStore } from '../stores/appStore';
+import { explain, format } from '../lib/missing';
 import s from './shared.module.css';
 
 function formatDuration(durationSecs: number): string {
@@ -9,26 +11,27 @@ function formatDuration(durationSecs: number): string {
 
 export function Benchmarks() {
   const navigate = useNavigate();
-  const { sessions, isBenchmarking, fetch, startBenchmark, stopBenchmark } = useBenchmarkStore();
+  const { sessions, isBenchmarking, error, fetch, startBenchmark, stopBenchmark } = useBenchmarkStore();
+  const serviceOnline = useAppStore(st => st.serviceOnline);
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => { fetch(); }, [fetch, serviceOnline]);
 
   return (
     <main className={s.page}>
       <div className={s.header}>
         <div className={s.headerLeft}>
           <h1 className={s.pageTitle}>Benchmarks</h1>
-          <p className={s.pageSubtitle}>{sessions.length} session{sessions.length !== 1 ? 's' : ''} recorded</p>
+          <p className={s.pageSubtitle}>{error ? explain(error) : `${sessions.length} session${sessions.length !== 1 ? 's' : ''} recorded`}</p>
         </div>
         <button
           className={isBenchmarking ? s.btnGhost : s.btnPrimary}
-          onClick={isBenchmarking ? stopBenchmark : () => startBenchmark('')}
+          onClick={isBenchmarking ? stopBenchmark : () => startBenchmark(null)}
         >
           {isBenchmarking ? '⏹ Stop' : '⏺ Record'}
         </button>
       </div>
 
-      {sessions.length === 0 && (
+      {sessions.length === 0 && !error && (
         <div className={s.emptyState}>
           <span className={s.emptyIcon}>📊</span>
           <span className={s.emptyText}>No benchmark sessions yet. Hit Record while in-game.</span>
@@ -37,7 +40,7 @@ export function Benchmarks() {
 
       {sessions.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {[...sessions].reverse().map(session => (
+          {[...sessions].sort((a, b) => b.timestamp.localeCompare(a.timestamp)).map(session => (
             <button
               key={session.id}
               className={s.card}
@@ -54,12 +57,8 @@ export function Benchmarks() {
                   </span>
                 </div>
                 <div style={{ display: 'flex', gap: 16, fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)' }}>
-                  {session.after?.fps_avg && (
-                    <span style={{ color: 'var(--color-accent)' }}>{Math.round(session.after.fps_avg)} avg</span>
-                  )}
-                  {session.after?.fps_1pct_low && (
-                    <span style={{ color: 'var(--color-warning)' }}>{Math.round(session.after.fps_1pct_low)} 1%</span>
-                  )}
+                  <span style={{ color: 'var(--color-accent)' }}>{format(session.after?.fps_avg ?? null)} avg</span>
+                  <span style={{ color: 'var(--color-warning)' }}>{format(session.after?.fps_1pct_low ?? null)} 1%</span>
                 </div>
               </div>
             </button>

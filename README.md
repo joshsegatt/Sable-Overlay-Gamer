@@ -25,7 +25,7 @@ Built with Tauri 2, Rust, and React. Current public build is **v0.1.0-beta**.
 ## Install
 
 1. Open [Releases](https://github.com/joshsegatt/Sable-Overlay-Gamer/releases/latest).
-2. Download the `-setup.exe` file or the MSI. The current beta still carries the old name, Sable.
+2. Download the `-setup.exe` file or the MSI. The current beta still carries the old name, Sable. When Framelode comes out it installs beside Sable and copies your settings; uninstall Sable afterwards.
 3. Run the installer and finish the short first-launch setup.
 
 ```bash

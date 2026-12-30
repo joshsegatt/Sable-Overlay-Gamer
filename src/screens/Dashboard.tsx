@@ -1,63 +1,47 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTelemetryStore } from '../stores/telemetryStore';
-import { useGamesStore } from '../stores/gamesStore';
 import { usePresetsStore } from '../stores/presetsStore';
 import { useAppStore } from '../stores/appStore';
 import { FrametimeChart } from '../components/FrametimeChart';
-import { api } from '../lib/api';
+import { whyMissing, type Reading } from '../lib/missing';
 import s from './Dashboard.module.css';
 
 export function Dashboard() {
   const navigate = useNavigate();
   const { snapshot, history, startPolling, stopPolling } = useTelemetryStore();
-  const { games, fetch: fetchGames } = useGamesStore();
   const { presets, fetch: fetchPresets } = usePresetsStore();
-  const { serviceOnline, checkService, systemInfo } = useAppStore();
-  const [launchingService, setLaunchingService] = useState(false);
+  const { serviceOnline, serviceStart, startService, systemInfo, fetchSystemInfo } = useAppStore();
+  const intervalMs = useAppStore(st => st.settings.telemetry_interval_ms);
+  const launchingService = serviceStart === 'starting';
 
   useEffect(() => {
-    startPolling();
-    fetchGames();
-    fetchPresets();
+    startPolling(intervalMs);
     return () => stopPolling();
-  }, [startPolling, stopPolling, fetchGames, fetchPresets]);
+  }, [startPolling, stopPolling, intervalMs]);
 
-  const handleLaunchService = async () => {
-    if (launchingService) return;
-    setLaunchingService(true);
-    try {
-      await api.launchService();
-      // Poll for service to come online (up to 12 s)
-      let tries = 0;
-      const poll = setInterval(async () => {
-        tries++;
-        await checkService();
-        if (useAppStore.getState().serviceOnline || tries >= 12) {
-          clearInterval(poll);
-          setLaunchingService(false);
-        }
-      }, 1000);
-    } catch {
-      setLaunchingService(false);
-    }
-  };
+  // O serviço pode ligar com a tela já aberta.
+  useEffect(() => {
+    fetchPresets();
+    fetchSystemInfo();
+  }, [fetchPresets, fetchSystemInfo, serviceOnline]);
 
-  const fps       = snapshot?.frames?.fps_avg ?? 0;
-  const fps1Low   = snapshot?.frames?.fps_1_percent_low ?? 0;
-  const ftAvg     = snapshot?.frames?.frametime_avg_ms ?? 0;
-  const gpuUsage  = snapshot?.gpu?.gpu_usage_pct ?? 0;
-  const gpuTemp   = snapshot?.gpu?.gpu_temp_c ?? 0;
-  const cpuUsage  = snapshot?.cpu?.usage_pct ?? 0;
-  const cpuTemp   = snapshot?.cpu?.temp_c ?? 0;
+  const fps       = snapshot?.frames.fps_avg ?? null;
+  const fps1Low   = snapshot?.frames.fps_1_percent_low ?? null;
+  const ftAvg     = snapshot?.frames.frametime_avg_ms ?? null;
+  const gpuUsage  = snapshot?.gpu.gpu_usage_pct ?? null;
+  const gpuTemp   = snapshot?.gpu.gpu_temp_c ?? null;
+  const cpuUsage  = snapshot?.cpu.usage_pct ?? null;
+  const cpuTemp   = snapshot?.cpu.temp_c ?? null;
+  const game      = snapshot?.frames.target_process ?? null;
+  const why = (reading: Reading) => whyMissing(snapshot, reading);
 
   const appliedPresets = presets.filter(p => p.is_applied);
   const activePreset   = appliedPresets[0] ?? null;
-  const activeGame     = games.find(g => g.id === activePreset?.id) || games[0];
 
   const frametimeData = history
-    .map((h, i) => ({ t: i * 1000, ft: h?.frames?.frametime_avg_ms ?? 0 }))
-    .filter(d => d.ft > 0);
+    .map((h, i) => ({ t: i * intervalMs, ft: h.frames.frametime_avg_ms }))
+    .filter((d): d is { t: number; ft: number } => d.ft !== null);
 
   const gpuName = systemInfo?.gpu?.name ?? null;
   const cpuName = systemInfo?.cpu_name ?? null;
@@ -72,12 +56,14 @@ export function Dashboard() {
               <div className={s.offlineBannerDot} />
               <div className={s.offlineBannerTextGroup}>
                 <span className={s.offlineBannerText}>SERVICE OFFLINE</span>
-                <span className={s.offlineBannerSub}>Telemetria e otimizações indisponíveis no momento.</span>
+                <span className={s.offlineBannerSub}>{serviceStart === 'failed'
+                  ? 'O serviço não ligou. Confirme a permissão de administrador e tente de novo.'
+                  : 'Telemetria e otimizações indisponíveis no momento.'}</span>
               </div>
             </div>
             <button
               className={s.offlineBannerBtn}
-              onClick={handleLaunchService}
+              onClick={startService}
               disabled={launchingService}
             >
               {launchingService ? (
@@ -96,15 +82,15 @@ export function Dashboard() {
           <div className={`${s.tile} ${s.heroTile}`}>
             <div className={s.heroHeader}>
               <span className={s.heroTitle}>Frame Rate</span>
-              <div className={s.badgeReady}>LIVE TELEMETRY</div>
+              {fps !== null && <div className={s.badgeReady}>LIVE TELEMETRY</div>}
             </div>
             <div className={s.heroValue}>
-              {fps > 0 ? fps.toFixed(0) : '—'}
+              {fps?.toFixed(0) ?? '—'}
               <span className={s.unit}>FPS</span>
             </div>
             <div className={s.hwSub} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div className={s.statusDot} style={{ background: fps > 60 ? 'var(--color-accent)' : '#ffcc00' }} />
-              {fps1Low > 0 ? `1% LOW: ${fps1Low.toFixed(0)} FPS` : 'SYSTEM STANDBY'}
+              {fps !== null && <div className={s.statusDot} style={{ background: fps > 60 ? 'var(--color-accent)' : '#ffcc00' }} />}
+              {fps1Low !== null ? `1% LOW: ${fps1Low.toFixed(0)} FPS` : <span className={s.reason}>{why('frames')}</span>}
             </div>
           </div>
 
@@ -116,24 +102,30 @@ export function Dashboard() {
                 <div className={s.hwInfo}>
                   <span className={s.hwLabel}>GPU — {gpuName?.split(' ').slice(-1)[0] ?? 'Graphics'}</span>
                   <div className={s.barContainer}>
-                    <div className={s.barFill} style={{ width: `${gpuUsage}%` }} />
+                    <div className={s.barFill} style={{ width: `${gpuUsage ?? 0}%` }} />
                   </div>
+                  {gpuUsage === null
+                    ? <span className={s.reason}>{why('gpu')}</span>
+                    : gpuTemp === null && <span className={s.reason}>Temperatura: {why('gpuTemp').toLowerCase()}</span>}
                 </div>
                 <div className={s.hwStat}>
-                  <span className={s.hwValue}>{gpuUsage.toFixed(0)}%</span>
-                  <div className={s.hwSub}>{gpuTemp}°C</div>
+                  <span className={s.hwValue}>{gpuUsage === null ? '—' : `${gpuUsage.toFixed(0)}%`}</span>
+                  <div className={s.hwSub}>{gpuTemp === null ? '—' : `${gpuTemp.toFixed(0)}°C`}</div>
                 </div>
               </div>
               <div className={s.hwItem}>
                 <div className={s.hwInfo}>
                   <span className={s.hwLabel}>CPU — {cpuName?.split(' ').slice(0, 2).join(' ') ?? 'Processor'}</span>
                   <div className={s.barContainer}>
-                    <div className={s.barFill} style={{ width: `${cpuUsage}%` }} />
+                    <div className={s.barFill} style={{ width: `${cpuUsage ?? 0}%` }} />
                   </div>
+                  {cpuUsage === null
+                    ? <span className={s.reason}>{why('cpu')}</span>
+                    : cpuTemp === null && <span className={s.reason}>Temperatura: {why('cpuTemp').toLowerCase()}</span>}
                 </div>
                 <div className={s.hwStat}>
-                  <span className={s.hwValue}>{cpuUsage.toFixed(0)}%</span>
-                  <div className={s.hwSub}>{cpuTemp}°C</div>
+                  <span className={s.hwValue}>{cpuUsage === null ? '—' : `${cpuUsage.toFixed(0)}%`}</span>
+                  <div className={s.hwSub}>{cpuTemp === null ? '—' : `${cpuTemp.toFixed(0)}°C`}</div>
                 </div>
               </div>
             </div>
@@ -143,9 +135,9 @@ export function Dashboard() {
           <div className={s.tile}>
             <span className={s.heroTitle}>LATENCY</span>
             <div className={s.hwStat} style={{ textAlign: 'left', marginTop: 'auto' }}>
-              <span className={s.hwValue}>{ftAvg > 0 ? ftAvg.toFixed(1) : '—'}</span>
+              <span className={s.hwValue}>{ftAvg?.toFixed(1) ?? '—'}</span>
               <span className={s.unit}>ms</span>
-              <div className={s.hwSub}>FRAME DELIVERY TIME</div>
+              {ftAvg !== null ? <div className={s.hwSub}>FRAME DELIVERY TIME</div> : <div className={s.reason}>{why('frames')}</div>}
             </div>
           </div>
 
@@ -154,9 +146,9 @@ export function Dashboard() {
             <span className={s.heroTitle} style={{ color: 'var(--color-accent)' }}>PROFILE ATIVO</span>
             <div style={{ marginTop: 'auto' }}>
               <div className={s.hwName} style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '0.05em', color: 'var(--color-accent)' }}>
-                {activePreset?.name.toUpperCase() ?? 'NONE DETECTED'}
+                {serviceOnline ? activePreset?.name.toUpperCase() ?? 'NENHUM' : '—'}
               </div>
-              <div className={s.hwSub}>ENGINE OPTIMIZATION</div>
+              {serviceOnline ? <div className={s.hwSub}>ENGINE OPTIMIZATION</div> : <div className={s.reason}>Serviço desligado</div>}
             </div>
           </div>
 
@@ -164,7 +156,7 @@ export function Dashboard() {
           <div className={`${s.tile} ${s.chartTile}`}>
             <div className={s.chartHeader}>
               <span className={s.heroTitle}>Stability Analysis</span>
-              <div className={s.badgeReady}>PRECISION POLLING</div>
+              {serviceOnline && <div className={s.badgeReady}>PRECISION POLLING</div>}
             </div>
             <div style={{ flex: 1, minHeight: '120px' }}>
               {frametimeData.length > 2 ? (
@@ -172,12 +164,12 @@ export function Dashboard() {
                   data={frametimeData}
                   avgFps={fps}
                   p1Low={fps1Low}
-                  p01Low={snapshot?.frames?.fps_0_1_percent_low ?? 0}
+                  p01Low={snapshot?.frames.fps_0_1_percent_low ?? null}
                   height={120}
                 />
               ) : (
                 <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--color-text-muted)', fontSize: '12px' }}>
-                  Aguardando telemetria secundária...
+                  {fps === null ? why('frames') : 'Juntando as primeiras leituras'}
                 </div>
               )}
             </div>
@@ -200,11 +192,9 @@ export function Dashboard() {
 
         <div className={s.sectionTitle}>ACTIVE INSTANCE</div>
         <div className={s.presetCard}>
-          <div className={s.presetName}>{activeGame?.name ?? 'DESCONHECIDO'}</div>
+          <div className={s.presetName}>{game ?? '—'}</div>
           <div className={s.hwSub} style={{ marginTop: '4px', fontSize: '11px', lineHeight: '1.4' }}>
-            Nível de risco: {activePreset?.risk ?? 'Mínimo'}.
-            <br />
-            Monitoramento de latência habilitado.
+            {game ? `Nível de risco: ${activePreset?.risk ?? 'nenhuma otimização aplicada'}` : <span className={s.reason}>{why('frames')}</span>}
           </div>
         </div>
 

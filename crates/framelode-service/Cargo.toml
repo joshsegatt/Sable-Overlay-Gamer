@@ -11,6 +11,7 @@ path = "src/main.rs"
 framelode-core = { path = "../framelode-core" }
 framelode-gpu = { path = "../framelode-gpu" }
 framelode-etw = { path = "../framelode-etw" }
+framelode-presentmon = { path = "../framelode-presentmon" }
 framelode-presets = { path = "../framelode-presets" }
 framelode-games = { path = "../framelode-games" }
 serde = { workspace = true }

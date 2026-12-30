@@ -1,78 +1,115 @@
-// stores/appStore.ts — Global app state (service status, settings, navigation)
+// Estado global: serviço, ajustes e introdução. Quem aplica os ajustes é o Rust.
 
 import { create } from 'zustand';
-import { api, AppSettings, SystemInfo, defaultSettings } from '../lib/api';
+import { api, defaultSettings, isTauri } from '../lib/api';
+import type { AppSettings, SystemInfo } from '../lib/api';
+
+const SAVE_DELAY_MS = 250;
+const SERVICE_START_TRIES = 20;
+const SERVICE_START_WAIT_MS = 500;
 
 interface AppStore {
+  /** Falso até os ajustes do disco chegarem; antes disso, uma mudança gravaria o padrão por cima. */
+  ready: boolean;
   serviceOnline: boolean;
+  serviceStart: 'idle' | 'starting' | 'failed';
   settings: AppSettings;
+  saveFailed: boolean;
   systemInfo: SystemInfo | null;
   isFirstRun: boolean;
   telemetryConsent: boolean;
-  expertMode: boolean;
 
-  checkService: () => Promise<void>;
+  init: () => Promise<void>;
+  startService: () => Promise<void>;
   fetchSystemInfo: () => Promise<void>;
-  loadSettings: () => Promise<void>;
-  saveSettings: (settings: AppSettings) => Promise<void>;
-  setExpertMode: (enabled: boolean) => void;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  retrySave: () => void;
   setFirstRunComplete: () => void;
   acceptTelemetryConsent: () => void;
 }
 
-export const useAppStore = create<AppStore>((set, get) => ({
-  serviceOnline: false,
-  settings: defaultSettings(),
-  systemInfo: null,
-  isFirstRun: !localStorage.getItem('framelode_onboarded'),
-  telemetryConsent: !!localStorage.getItem('framelode_consent'),
-  expertMode: false,
+let saveTimer: number | undefined;
+let saves = Promise.resolve();
+let started = false;
 
-  checkService: async () => {
-    const online = await api.ping();
-    set({ serviceOnline: online });
-  },
+export const useAppStore = create<AppStore>((set, get) => {
+  // Em fila: duas gravações ao mesmo tempo poderiam terminar na ordem errada.
+  const save = () => {
+    saves = saves.then(async () => {
+      try {
+        await api.saveSettings(get().settings);
+        set({ saveFailed: false });
+      } catch {
+        set({ saveFailed: true });
+      }
+    });
+  };
 
-  fetchSystemInfo: async () => {
-    try {
-      const info = await api.getSystemInfo();
-      set({ systemInfo: info as SystemInfo });
-    } catch {
-      // Non-critical — service may not be running
-    }
-  },
+  return {
+    ready: !isTauri,
+    serviceOnline: false,
+    serviceStart: 'idle',
+    settings: defaultSettings(),
+    saveFailed: false,
+    systemInfo: null,
+    isFirstRun: !localStorage.getItem('framelode_onboarded'),
+    telemetryConsent: !!localStorage.getItem('framelode_consent'),
 
-  loadSettings: async () => {
-    try {
-      const settings = await api.getSettings();
-      // O número de FPS é a base do HUD e não tem mais botão: quem o escondeu na beta precisa vê-lo de volta.
-      settings.overlay.show_fps = true;
-      set({ settings, expertMode: settings.expert_mode });
+    init: async () => {
+      if (!isTauri || started) return;
+      started = true;
+      const { listen } = await import('@tauri-apps/api/event');
+      await listen<boolean>('service-online', e => set({ serviceOnline: e.payload }));
+      await listen<boolean>('hud-enabled', e => set(st => ({
+        settings: { ...st.settings, overlay: { ...st.settings.overlay, enabled: e.payload } },
+      })));
+      const [settings, serviceOnline, cameFromBeta] = await Promise.all([api.getSettings(), api.ping(), api.cameFromBeta()]);
       // Quem já usava a beta não passa pela introdução de novo.
-      if (await api.cameFromBeta()) get().setFirstRunComplete();
-    } catch {
-      // Use defaults
-    }
-  },
+      if (cameFromBeta) get().setFirstRunComplete();
+      set({ settings, serviceOnline, ready: true });
+    },
 
-  saveSettings: async (settings) => {
-    await api.saveSettings(settings);
-    set({ settings, expertMode: settings.expert_mode });
-  },
+    startService: async () => {
+      if (get().serviceStart === 'starting') return;
+      set({ serviceStart: 'starting' });
+      try {
+        await api.launchService();
+        // O serviço leva alguns segundos para responder depois da permissão.
+        for (let i = 0; i < SERVICE_START_TRIES; i++) {
+          if (await api.ping()) return set({ serviceOnline: true, serviceStart: 'idle' });
+          await new Promise(done => setTimeout(done, SERVICE_START_WAIT_MS));
+        }
+        set({ serviceStart: 'failed' });
+      } catch {
+        set({ serviceStart: 'failed' });
+      }
+    },
 
-  setExpertMode: (enabled) => {
-    const settings = { ...get().settings, expert_mode: enabled };
-    set({ expertMode: enabled, settings });
-    api.saveSettings(settings).catch(() => {});
-  },
+    fetchSystemInfo: async () => {
+      try {
+        set({ systemInfo: await api.getSystemInfo() });
+      } catch {
+        set({ systemInfo: null });
+      }
+    },
 
-  setFirstRunComplete: () => {
-    localStorage.setItem('framelode_onboarded', '1');
-    set({ isFirstRun: false });
-  },
+    updateSettings: patch => {
+      set(st => ({ settings: { ...st.settings, ...patch } }));
+      if (!isTauri) return;
+      clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(save, SAVE_DELAY_MS);
+    },
 
-  acceptTelemetryConsent: () => {
-    localStorage.setItem('framelode_consent', '1');
-    set({ telemetryConsent: true });
-  },
-}));
+    retrySave: save,
+
+    setFirstRunComplete: () => {
+      localStorage.setItem('framelode_onboarded', '1');
+      set({ isFirstRun: false });
+    },
+
+    acceptTelemetryConsent: () => {
+      localStorage.setItem('framelode_consent', '1');
+      set({ telemetryConsent: true });
+    },
+  };
+});

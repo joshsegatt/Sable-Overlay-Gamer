@@ -1,7 +1,6 @@
 import { useCallback, useState } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { api } from '../lib/api';
-import type { AppSettings } from '../lib/api';
 import s from './shared.module.css';
 
 const APP_VERSION = '0.1.0';
@@ -15,10 +14,12 @@ function Toggle({ label, description, checked, onChange }: {
         <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)', fontWeight: 500 }}>{label}</span>
         {description && <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>{description}</span>}
       </div>
-      <div
+      <button
         role="switch"
         aria-checked={checked}
+        aria-label={label}
         style={{
+          border: 'none', padding: 0,
           width: 36, height: 20, borderRadius: 10, flexShrink: 0,
           background: checked ? 'var(--color-accent)' : 'var(--color-border)',
           position: 'relative', transition: 'background 150ms', cursor: 'pointer',
@@ -29,32 +30,16 @@ function Toggle({ label, description, checked, onChange }: {
           position: 'absolute', top: 2, left: checked ? 18 : 2, width: 16, height: 16,
           borderRadius: 8, background: '#fff', transition: 'left 150ms',
         }} />
-      </div>
+      </button>
     </div>
   );
 }
 
 export function Settings() {
-  const { settings, saveSettings, telemetryConsent, acceptTelemetryConsent } = useAppStore();
-  const [local, setLocal] = useState<AppSettings>(settings);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const { settings, updateSettings: update, saveFailed, retrySave, telemetryConsent, acceptTelemetryConsent } = useAppStore();
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [updateFailed, setUpdateFailed] = useState(false);
-
-  const update = (patch: Partial<AppSettings>) => {
-    setLocal(prev => ({ ...prev, ...patch }));
-    setSaved(false);
-  };
-
-  const save = async () => {
-    setSaving(true);
-    await saveSettings(local);
-    setSaving(false);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
 
   const handleCheckUpdate = useCallback(async () => {
     setCheckingUpdate(true);
@@ -87,10 +72,14 @@ export function Settings() {
           <h1 className={s.pageTitle}>Settings</h1>
           <p className={s.pageSubtitle}>App preferences and behavior</p>
         </div>
-        <button className={s.btnPrimary} onClick={save} disabled={saving}>
-          {saving ? 'Saving…' : saved ? '✓ Saved' : 'Save'}
-        </button>
       </div>
+
+      {saveFailed && (
+        <div role="alert" className={s.card} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderColor: 'var(--color-danger)' }}>
+          <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>Your last change was not applied.</span>
+          <button className={s.btnGhost} onClick={retrySave}>Try again</button>
+        </div>
+      )}
 
       <div className={s.section}>
         <span className={s.sectionTitle}>General</span>
@@ -98,32 +87,14 @@ export function Settings() {
           <Toggle
             label="Launch on startup"
             description="Start Framelode automatically when Windows boots"
-            checked={local.launch_on_startup}
+            checked={settings.launch_on_startup}
             onChange={v => update({ launch_on_startup: v })}
           />
           <Toggle
             label="Start minimized"
             description="Open Framelode to the system tray on launch"
-            checked={local.start_minimized}
+            checked={settings.start_minimized}
             onChange={v => update({ start_minimized: v })}
-          />
-          <Toggle
-            label="Auto-apply presets"
-            description="Automatically apply the last used preset when a game is detected"
-            checked={local.auto_apply_presets}
-            onChange={v => update({ auto_apply_presets: v })}
-          />
-        </div>
-      </div>
-
-      <div className={s.section}>
-        <span className={s.sectionTitle}>Advanced</span>
-        <div className={s.card}>
-          <Toggle
-            label="Expert mode"
-            description="Show additional technical details and unsafe preset options"
-            checked={local.expert_mode}
-            onChange={v => update({ expert_mode: v })}
           />
         </div>
       </div>
@@ -137,7 +108,7 @@ export function Settings() {
               <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>How often to sample GPU/CPU metrics (ms)</p>
             </div>
             <select
-              value={local.telemetry_interval_ms}
+              value={settings.telemetry_interval_ms}
               onChange={e => update({ telemetry_interval_ms: Number(e.target.value) })}
               style={{
                 padding: '6px 10px',

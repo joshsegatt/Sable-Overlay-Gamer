@@ -5,15 +5,25 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod client;
+#[cfg(test)]
+mod contract;
 mod data_dir;
+mod settings;
+pub use client::call_service;
 pub use data_dir::{came_from_beta, data_dir, migrate_beta_data};
+pub use settings::{read_settings, settings_path, write_json};
 
 /// Canal entre o app, o HUD e o serviço.
 pub const PIPE_NAME: &str = r"\\.\pipe\framelode";
 
+/// Erro que o app devolve à tela quando o serviço não responde.
+pub const SERVICE_OFFLINE: &str = "service-offline";
+
 // ─── Game Entry ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum GamePlatform {
     Steam,
     Epic,
@@ -25,6 +35,7 @@ pub enum GamePlatform {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GameEntry {
     pub id: Uuid,
     pub name: String,
@@ -39,6 +50,7 @@ pub struct GameEntry {
 // ─── GPU Telemetry ───────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum GpuVendor {
     Nvidia,
     Amd,
@@ -47,6 +59,7 @@ pub enum GpuVendor {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GpuInfo {
     pub vendor: GpuVendor,
     pub name: String,
@@ -55,6 +68,7 @@ pub struct GpuInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct GpuMetrics {
     pub gpu_usage_pct: Option<f32>,
     pub gpu_temp_c: Option<f32>,
@@ -72,6 +86,7 @@ pub struct GpuMetrics {
 // ─── CPU Telemetry ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct CpuMetrics {
     pub usage_pct: Option<f32>,
     pub temp_c: Option<f32>,
@@ -84,6 +99,7 @@ pub struct CpuMetrics {
 // ─── Frame Metrics ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct FrameMetrics {
     pub fps_avg: Option<f32>,
     pub fps_1_percent_low: Option<f32>,
@@ -99,6 +115,7 @@ pub struct FrameMetrics {
 // ─── System Telemetry Snapshot ───────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct TelemetrySnapshot {
     pub timestamp: Option<DateTime<Utc>>,
     pub gpu: GpuMetrics,
@@ -106,11 +123,16 @@ pub struct TelemetrySnapshot {
     pub frames: FrameMetrics,
     pub ram_used_mb: Option<u64>,
     pub ram_total_mb: Option<u64>,
+    /// Falso quando o Windows não deixou medir os quadros.
+    pub frame_source_online: bool,
+    /// Falso quando o PresentMon, que lê os sensores da placa, não respondeu.
+    pub sensor_source_online: bool,
 }
 
 // ─── Optimization Presets ────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum RiskLevel {
     Low,
     Medium,
@@ -118,6 +140,7 @@ pub enum RiskLevel {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum PresetChange {
     /// Switch Windows power plan by GUID-string
     SetPowerPlan { plan_guid: String, plan_name: String },
@@ -148,6 +171,7 @@ pub enum PresetChange {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct Preset {
     pub id: Uuid,
     pub name: String,
@@ -172,18 +196,20 @@ pub struct RollbackSnapshot {
 // ─── Benchmark Session ───────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct BenchmarkMetricsSet {
-    pub fps_avg: f32,
-    pub fps_1pct_low: f32,
-    pub frametime_avg_ms: f32,
-    pub frametime_p99_ms: f32,
-    pub gpu_usage_pct: f32,
-    pub cpu_usage_pct: f32,
-    pub vram_used_mb: u64,
-    pub gpu_temp_c: f32,
+    pub fps_avg: Option<f32>,
+    pub fps_1pct_low: Option<f32>,
+    pub frametime_avg_ms: Option<f32>,
+    pub frametime_p99_ms: Option<f32>,
+    pub gpu_usage_pct: Option<f32>,
+    pub cpu_usage_pct: Option<f32>,
+    pub vram_used_mb: Option<u64>,
+    pub gpu_temp_c: Option<f32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct BenchmarkSession {
     pub id: Uuid,
     pub game_id: Uuid,
@@ -200,6 +226,7 @@ pub struct BenchmarkSession {
 // ─── Bottleneck Diagnosis ─────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum BottleneckKind {
     GpuBound,
     CpuBound,
@@ -212,6 +239,7 @@ pub enum BottleneckKind {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct BottleneckDiagnosis {
     pub kind: BottleneckKind,
     pub title: String,
@@ -224,6 +252,7 @@ pub struct BottleneckDiagnosis {
 // ─── System Info ─────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct SystemInfo {
     pub gpu: Option<GpuInfo>,
     pub cpu_name: Option<String>,
@@ -247,11 +276,13 @@ pub enum ServiceRequest {
     ApplyPreset { preset_id: Uuid },
     RollbackPreset { preset_id: Uuid },
     GetPresets,
-    StartBenchmark { game_id: Uuid },
+    /// Sem jogo escolhido, vale o que estiver aberto.
+    StartBenchmark { game_id: Option<Uuid> },
     StopBenchmark,
     GetBenchmarkSessions,
     GetBottleneckReport { session_id: Uuid },
-    SetOverlayConfig(OverlayConfig),
+    /// Ajustes novos do app; o serviço aplica na hora.
+    SetSettings(AppSettings),
     GetOverlayConfig,
     Ping,
 }
@@ -277,6 +308,7 @@ pub enum ServiceResponse {
 // ─── Overlay Config ──────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub enum OverlayPosition {
     TopLeft,
     TopRight,
@@ -285,6 +317,7 @@ pub enum OverlayPosition {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct OverlayConfig {
     pub enabled: bool,
     pub position: OverlayPosition,
@@ -324,6 +357,7 @@ impl Default for OverlayConfig {
 // ─── App Settings ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 pub struct AppSettings {
     pub launch_on_startup: bool,
     pub start_minimized: bool,

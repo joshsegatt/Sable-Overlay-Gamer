@@ -17,16 +17,16 @@ interface FrametimeEntry {
 
 interface FrametimeChartProps {
   data: FrametimeEntry[];
-  avgFps: number;
-  p1Low: number;
-  p01Low: number;
+  avgFps: number | null;
+  p1Low: number | null;
+  p01Low: number | null;
   height?: number;
 }
 
 export function FrametimeChart({ data, avgFps, p1Low, p01Low, height = 180 }: FrametimeChartProps) {
-  const avgFt = avgFps > 0 ? 1000 / avgFps : 0;
-  const p1Ft  = p1Low  > 0 ? 1000 / p1Low  : 0;
-  const p01Ft = p01Low > 0 ? 1000 / p01Low : 0;
+  const avgFt = avgFps ? 1000 / avgFps : 0;
+  const p1Ft  = p1Low ? 1000 / p1Low  : 0;
+  const p01Ft = p01Low ? 1000 / p01Low : 0;
 
   return (
     <div className={s.wrapper}>

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useBenchmarkStore } from '../stores/benchmarkStore';
+import { explain } from '../lib/missing';
 import s from './shared.module.css';
 
 const kindColors: Record<string, string> = {
@@ -17,7 +18,7 @@ const kindColors: Record<string, string> = {
 export function BottleneckReport() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
-  const { report, fetchReport } = useBenchmarkStore();
+  const { report, reportError, fetchReport } = useBenchmarkStore();
 
   useEffect(() => {
     if (sessionId) fetchReport(sessionId);
@@ -38,15 +39,16 @@ export function BottleneckReport() {
         </div>
       </div>
 
-      {report.length === 0 && (
+      {(reportError || report?.length === 0) && (
         <div className={s.emptyState}>
-          <span className={s.emptyIcon}>✅</span>
-          <span className={s.emptyText}>No bottlenecks detected. System is performing optimally.</span>
+          <span className={s.emptyText}>
+            {reportError ? explain(reportError) : 'Not enough data for a diagnosis: GPU or CPU usage was not measured.'}
+          </span>
         </div>
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {report.map((item, i) => (
+        {report?.map((item, i) => (
           <div key={i} className={s.card} style={{ borderLeft: `3px solid ${kindColors[item.kind] ?? 'var(--color-border)'}` }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16 }}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -67,7 +69,7 @@ export function BottleneckReport() {
                 fontWeight: 600,
                 flexShrink: 0,
               }}>
-                {Math.round(item.confidence * 100)}%
+                {item.confidence}%
               </span>
             </div>
           </div>
