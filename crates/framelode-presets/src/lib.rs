@@ -9,7 +9,6 @@
 use anyhow::{Context, Result};
 use chrono::Utc;
 use framelode_core::{Preset, PresetChange, PresetChange::*, RiskLevel, RollbackSnapshot};
-use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use tracing::{info, warn};
@@ -87,7 +86,6 @@ pub fn bundled_presets() -> Vec<Preset> {
 
 pub struct PresetEngine {
     snapshots_dir: PathBuf,
-    applied_presets: HashMap<Uuid, RollbackSnapshot>,
 }
 
 impl PresetEngine {
@@ -96,44 +94,54 @@ impl PresetEngine {
         let _ = fs::create_dir_all(&snapshots_dir);
         Self {
             snapshots_dir,
-            applied_presets: HashMap::new(),
         }
     }
 
+    /// O registro de desfazer vai a disco antes da primeira mudança.
     pub fn apply(&mut self, preset: &Preset) -> Result<()> {
         info!("Applying preset: {} ({})", preset.name, preset.id);
 
-        let snapshot = self.capture_snapshot(preset)?;
+        // Reaplicar mantém o registro original; trocá-lo guardaria o PC já alterado.
+        let snapshot = match self.load_snapshot(preset.id)? {
+            Some(original) => original,
+            None => {
+                let snapshot = self.capture_snapshot(preset)?;
+                self.save_snapshot(&snapshot)?;
+                snapshot
+            }
+        };
 
         for change in &preset.changes {
-            match apply_change(change) {
-                Ok(()) => info!("  Applied: {change:?}"),
-                Err(e) => {
-                    warn!("  Failed to apply {change:?}: {e}");
-                    if let Ok(snap) = serde_json::to_value(&snapshot) {
-                        let _ = self.rollback_from_value(&snap);
-                    }
-                    return Err(e).context(format!("Preset apply failed at change: {change:?}"));
-                }
+            if let Err(e) = apply_change(change) {
+                warn!("  Failed to apply {change:?}: {e}");
+                // Se desfazer também falhar, o registro fica para outra tentativa.
+                self.rollback_state(&snapshot.state)
+                    .and_then(|()| self.delete_snapshot(preset.id))
+                    .context("Preset failed and could not be undone")?;
+                return Err(e).context(format!("Preset apply failed at change: {change:?}"));
             }
+            info!("  Applied: {change:?}");
         }
-
-        self.save_snapshot(&snapshot)?;
-        self.applied_presets.insert(preset.id, snapshot);
         Ok(())
     }
 
     pub fn rollback(&mut self, preset_id: Uuid) -> Result<()> {
         let snapshot = self
-            .applied_presets
-            .remove(&preset_id)
-            .or_else(|| self.load_snapshot(preset_id).ok().flatten())
+            .load_snapshot(preset_id)?
             .context(format!("No rollback snapshot found for preset {preset_id}"))?;
 
         info!("Rolling back preset: {preset_id}");
-        self.rollback_from_value_owned(&snapshot)?;
-        self.delete_snapshot(preset_id)?;
-        Ok(())
+        self.rollback_state(&snapshot.state)?;
+        self.delete_snapshot(preset_id)
+    }
+
+    /// Enquanto houver registro de desfazer, a otimização está aplicada.
+    pub fn is_applied(&self, preset_id: Uuid) -> bool {
+        self.load_snapshot(preset_id).ok().flatten().is_some()
+    }
+
+    fn snapshot_path(&self, preset_id: Uuid) -> PathBuf {
+        self.snapshots_dir.join(format!("{preset_id}.json"))
     }
 
     fn capture_snapshot(&self, preset: &Preset) -> Result<RollbackSnapshot> {
@@ -183,14 +191,6 @@ impl PresetEngine {
         })
     }
 
-    fn rollback_from_value(&self, state: &serde_json::Value) -> Result<()> {
-        self.rollback_state(state)
-    }
-
-    fn rollback_from_value_owned(&self, snapshot: &RollbackSnapshot) -> Result<()> {
-        self.rollback_state(&snapshot.state)
-    }
-
     fn rollback_state(&self, state: &serde_json::Value) -> Result<()> {
         for action in rollback_plan(state) {
             apply_restore(&action)?;
@@ -199,24 +199,29 @@ impl PresetEngine {
     }
 
     fn save_snapshot(&self, snap: &RollbackSnapshot) -> Result<()> {
-        let path = self.snapshots_dir.join(format!("{}.json", snap.preset_id));
-        let json = serde_json::to_string_pretty(snap)?;
-        fs::write(&path, json).context("Failed to write rollback snapshot")?;
-        Ok(())
+        framelode_core::write_json(&self.snapshot_path(snap.preset_id), snap)
+            .context("Failed to write rollback snapshot")
     }
 
     fn load_snapshot(&self, preset_id: Uuid) -> Result<Option<RollbackSnapshot>> {
-        let path = self.snapshots_dir.join(format!("{preset_id}.json"));
+        let path = self.snapshot_path(preset_id);
         if !path.exists() {
             return Ok(None);
         }
         let content = fs::read_to_string(&path)?;
-        let snap: RollbackSnapshot = serde_json::from_str(&content)?;
-        Ok(Some(snap))
+        match serde_json::from_str(&content) {
+            Ok(snap) => Ok(Some(snap)),
+            // Pela metade não serve para desfazer e travaria a otimização; fica guardado com outro nome.
+            Err(e) => {
+                warn!("Unreadable undo record {}: {e}", path.display());
+                fs::rename(&path, path.with_extension("ilegivel"))?;
+                Ok(None)
+            }
+        }
     }
 
     fn delete_snapshot(&self, preset_id: Uuid) -> Result<()> {
-        let path = self.snapshots_dir.join(format!("{preset_id}.json"));
+        let path = self.snapshot_path(preset_id);
         if path.exists() {
             fs::remove_file(&path).context("Failed to delete snapshot")?;
         }
@@ -955,9 +960,43 @@ mod tests {
         assert!(result.is_ok());
     }
 
+    fn engine_and_preset(name: &str, changes: Vec<PresetChange>) -> (PresetEngine, Preset) {
+        let snapshots_dir = std::env::temp_dir().join(format!("framelode-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&snapshots_dir);
+        fs::create_dir_all(&snapshots_dir).unwrap();
+        let preset = Preset { changes, ..bundled_presets().remove(0) };
+        (PresetEngine { snapshots_dir }, preset)
+    }
+
     #[test]
-    fn test_preset_engine_new() {
-        let engine = PresetEngine::new();
-        assert!(engine.applied_presets.is_empty());
+    fn a_failed_preset_is_undone_and_not_marked_applied() {
+        let (mut engine, preset) = engine_and_preset("falha", vec![SetProcessPriority { priority: 2 }]);
+        assert!(engine.apply(&preset).is_err());
+        assert!(!engine.is_applied(preset.id));
+        fs::remove_dir_all(&engine.snapshots_dir).unwrap();
+    }
+
+    #[test]
+    fn an_unreadable_undo_record_is_set_aside() {
+        let (mut engine, preset) = engine_and_preset("ilegivel", vec![]);
+        let path = engine.snapshot_path(preset.id);
+        fs::write(&path, "{ pela metade").unwrap();
+        assert!(!engine.is_applied(preset.id));
+        assert!(path.with_extension("ilegivel").exists());
+        engine.apply(&preset).unwrap();
+        assert!(engine.is_applied(preset.id));
+        fs::remove_dir_all(&engine.snapshots_dir).unwrap();
+    }
+
+    #[test]
+    fn applying_twice_keeps_the_original_undo_record() {
+        let (mut engine, preset) = engine_and_preset("repetido", vec![]);
+        engine.apply(&preset).unwrap();
+        let original = engine.load_snapshot(preset.id).unwrap().unwrap().id;
+        engine.apply(&preset).unwrap();
+        assert_eq!(engine.load_snapshot(preset.id).unwrap().unwrap().id, original);
+        engine.rollback(preset.id).unwrap();
+        assert!(!engine.is_applied(preset.id));
+        fs::remove_dir_all(&engine.snapshots_dir).unwrap();
     }
 }

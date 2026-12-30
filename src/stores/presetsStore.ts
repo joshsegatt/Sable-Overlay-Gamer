@@ -1,11 +1,13 @@
 // stores/presetsStore.ts — Optimization presets state
 
 import { create } from 'zustand';
-import { api, Preset } from '../lib/api';
+import { api } from '../lib/api';
+import type { Preset } from '../lib/api';
 
 interface PresetsStore {
   presets: Preset[];
   isLoading: boolean;
+  error: string | null;
   applyingId: string | null;
   rollingBackId: string | null;
 
@@ -17,16 +19,16 @@ interface PresetsStore {
 export const usePresetsStore = create<PresetsStore>((set) => ({
   presets: [],
   isLoading: false,
+  error: null,
   applyingId: null,
   rollingBackId: null,
 
   fetch: async () => {
     set({ isLoading: true });
     try {
-      const presets = await api.getPresets();
-      set({ presets: Array.isArray(presets) ? presets : [], isLoading: false });
-    } catch {
-      set({ isLoading: false });
+      set({ presets: await api.getPresets(), error: null, isLoading: false });
+    } catch (e) {
+      set({ error: String(e), isLoading: false });
     }
   },
 

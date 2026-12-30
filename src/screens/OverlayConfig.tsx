@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useAppStore } from '../stores/appStore';
-import { api, isTauri } from '../lib/api';
 import type { OverlayConfig as Config, OverlayPosition } from '../lib/api';
 import { AppBar } from '../components/AppBar';
 import { CaptionHud, type Moment } from '../components/CaptionHud';
@@ -30,10 +29,6 @@ const METRICS = [
   ['show_ram', 'RAM'],
 ] as const;
 
-const SAVE_DELAY_MS = 250;
-const SERVICE_START_TRIES = 20;
-const SERVICE_START_WAIT_MS = 500;
-
 function Switch({ label, checked, disabled, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className={s.row}>
@@ -44,67 +39,11 @@ function Switch({ label, checked, disabled, onChange }: { label: string; checked
 }
 
 export function OverlayConfig() {
-  const config = useAppStore(st => st.settings.overlay);
-  const serviceOnline = useAppStore(st => st.serviceOnline);
-  const checkService = useAppStore(st => st.checkService);
+  const { settings: { overlay: config }, serviceOnline, serviceStart, startService, updateSettings, saveFailed, retrySave } = useAppStore();
   const [moment, setMoment] = useState<Moment>('travada');
-  const [saveFailed, setSaveFailed] = useState(false);
-  const [service, setService] = useState<'idle' | 'starting' | 'failed'>('idle');
-  const timer = useRef<number | undefined>(undefined);
 
-  /** Abre ou fecha a janela do HUD e entrega a ela a configuração atual. */
-  const sync = async () => {
-    if (!isTauri) return;
-    const { settings: { overlay }, serviceOnline: online } = useAppStore.getState();
-    if (online) await api.setOverlayConfig(overlay);
-    if (online || !overlay.enabled) await api.setOverlayVisible(overlay.enabled);
-  };
-
-  const persist = async () => {
-    timer.current = undefined;
-    if (!isTauri) return;
-    try {
-      await api.saveSettings(useAppStore.getState().settings);
-      await sync();
-      setSaveFailed(false);
-    } catch {
-      setSaveFailed(true);
-    }
-  };
-
-  useEffect(() => {
-    if (serviceOnline) sync().catch(() => setSaveFailed(true));
-  }, [serviceOnline]);
-
-  // Sair da tela no meio da espera não pode perder a mudança.
-  useEffect(() => () => {
-    if (timer.current !== undefined) {
-      clearTimeout(timer.current);
-      void persist();
-    }
-  }, []);
-
-  const update = (patch: Partial<Config>) => {
-    useAppStore.setState(st => ({ settings: { ...st.settings, overlay: { ...st.settings.overlay, ...patch } } }));
-    clearTimeout(timer.current);
-    timer.current = window.setTimeout(persist, SAVE_DELAY_MS);
-  };
-
-  const startService = async () => {
-    setService('starting');
-    try {
-      await api.launchService();
-      // O serviço leva alguns segundos para responder depois da permissão.
-      for (let i = 0; i < SERVICE_START_TRIES; i++) {
-        await checkService();
-        if (useAppStore.getState().serviceOnline) return setService('idle');
-        await new Promise(done => setTimeout(done, SERVICE_START_WAIT_MS));
-      }
-      setService('failed');
-    } catch {
-      setService('failed');
-    }
-  };
+  const update = (patch: Partial<Config>) =>
+    updateSettings({ overlay: { ...useAppStore.getState().settings.overlay, ...patch } });
 
   const size = Math.round(config.scale * 100);
 
@@ -142,18 +81,18 @@ export function OverlayConfig() {
             {saveFailed && (
               <div className={s.notice}>
                 <p>A última mudança não foi aplicada.</p>
-                <button onClick={persist}>Tentar de novo</button>
+                <button onClick={retrySave}>Tentar de novo</button>
               </div>
             )}
             {!serviceOnline && (
               <div className={s.notice}>
                 <p>
-                  {service === 'failed'
+                  {serviceStart === 'failed'
                     ? 'O serviço não ligou. Confirme a permissão de administrador e tente de novo.'
                     : 'O serviço está desligado, então o HUD não aparece no jogo.'}
                 </p>
-                <button onClick={startService} disabled={service === 'starting'}>
-                  {service === 'starting' ? 'Ligando…' : 'Ligar serviço'}
+                <button onClick={startService} disabled={serviceStart === 'starting'}>
+                  {serviceStart === 'starting' ? 'Ligando…' : 'Ligar serviço'}
                 </button>
               </div>
             )}

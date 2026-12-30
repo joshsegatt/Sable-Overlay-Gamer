@@ -11,13 +11,17 @@ use framelode_core::FrameMetrics;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tracing::{info, warn};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Diagnostics::Etw::*;
 
 const RING_BUFFER_CAPACITY: usize = 3600;
+/// O FPS mostrado cobre o último segundo; os piores quadros, o histórico inteiro.
+const CURRENT_WINDOW_MS: f32 = 1000.0;
+/// O Windows entrega os quadros em lotes de até um segundo.
+const STALE_AFTER: Duration = Duration::from_secs(2);
 
 const NOISE_EXES: &[&str] = &[
     "dwm.exe",
@@ -30,6 +34,8 @@ const NOISE_EXES: &[&str] = &[
     "runtimebroker.exe",
     "chrome.exe",
     "msedge.exe",
+    // A janela do próprio app desenha por aqui.
+    "msedgewebview2.exe",
     "firefox.exe",
     "brave.exe",
     "discord.exe",
@@ -71,6 +77,7 @@ impl FrameBuffer {
     }
 
     pub fn record_present_qpc(&mut self, ts_100ns: i64) -> Option<f32> {
+        self.last_present_ts = Some(Instant::now());
         let last = self.last_present_qpc.replace(ts_100ns)?;
         let delta = ts_100ns.saturating_sub(last);
         let frametime_ms = (delta as f32 / 10_000.0).clamp(0.1, 2000.0);
@@ -85,6 +92,23 @@ impl FrameBuffer {
         self.frames.push_back(frametime_ms);
     }
 
+    /// Falso depois que o jogo fecha, trava ou para de desenhar.
+    fn is_live(&self, now: Instant) -> bool {
+        self.last_present_ts.is_some_and(|last| now.saturating_duration_since(last) < STALE_AFTER)
+    }
+
+    fn current_frametime(&self) -> f32 {
+        let (mut total, mut count) = (0.0, 0);
+        for ft in self.frames.iter().rev() {
+            total += ft;
+            count += 1;
+            if total >= CURRENT_WINDOW_MS {
+                break;
+            }
+        }
+        total / count as f32
+    }
+
     pub fn compute_metrics(&self) -> FrameMetrics {
         if self.frames.is_empty() {
             return FrameMetrics::default();
@@ -93,11 +117,8 @@ impl FrameBuffer {
         sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
         let count = sorted.len() as f32;
         let avg_frametime = sorted.iter().sum::<f32>() / count;
-        let fps_avg = if avg_frametime > 0.0 {
-            1000.0 / avg_frametime
-        } else {
-            0.0
-        };
+        let current_frametime = self.current_frametime();
+        let fps_avg = 1000.0 / current_frametime;
         let p99_idx = ((sorted.len() as f32 * 0.99) as usize).min(sorted.len() - 1);
         let p99_frametime = sorted[p99_idx];
         let fps_1pct_low = if p99_frametime > 0.0 {
@@ -128,7 +149,7 @@ impl FrameBuffer {
             fps_avg: Some(fps_avg),
             fps_1_percent_low: Some(fps_1pct_low),
             fps_0_1_percent_low: Some(fps_01pct_low),
-            frametime_avg_ms: Some(avg_frametime),
+            frametime_avg_ms: Some(current_frametime),
             frametime_p99_ms: Some(p99_frametime),
             frametime_stddev_ms: Some(variance.sqrt()),
             frametime_history: history,
@@ -158,18 +179,25 @@ impl EtwSession {
         #[cfg(target_os = "windows")]
         {
             let buffers = Arc::clone(&self.buffers);
+            let running_flag = Arc::clone(&self.is_running);
             std::thread::Builder::new()
                 .name("framelode-etw-consumer".to_string())
                 .spawn(move || {
                     if let Err(e) = run_etw_consumer(buffers) {
                         warn!("ETW consumer exited with error: {e}");
                     }
+                    *running_flag.lock().unwrap_or_else(|p| p.into_inner()) = false;
                 })
                 .context("Failed to spawn ETW consumer thread")?;
         }
         *running = true;
         info!("ETW session started");
         Ok(())
+    }
+
+    /// Falso também quando o Windows negou a sessão, por falta de administrador.
+    pub fn is_running(&self) -> bool {
+        *self.is_running.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     pub fn stop(&self) {
@@ -211,10 +239,11 @@ impl EtwSession {
         let mut buffers = self.buffers.lock().unwrap_or_else(|p| p.into_inner());
         evict_dead(&mut buffers);
         let catalog = catalog_exe_names();
+        let now = Instant::now();
         let fg = foreground_pid();
         let mut scored: Vec<(u32, i64, String, bool, bool)> = Vec::new();
         for (pid, buf) in buffers.iter() {
-            if buf.frames.is_empty() {
+            if buf.frames.is_empty() || !buf.is_live(now) {
                 continue;
             }
             let name = process_image_name(*pid).unwrap_or_default();
@@ -566,7 +595,6 @@ fn run_etw_consumer(buffers: Arc<Mutex<HashMap<u32, FrameBuffer>>>) -> Result<()
 mod tests {
     use super::*;
     use crate::present_ids::*;
-    use std::time::Duration;
 
     #[test]
     fn first_present_does_not_invent_a_frame() {
@@ -577,6 +605,26 @@ mod tests {
         let second = buf.record_present(start + Duration::from_micros(16667));
         assert!(second.unwrap() > 15.0 && second.unwrap() < 18.0);
         assert_eq!(buf.frames.len(), 1);
+    }
+
+    #[test]
+    fn fps_follows_the_last_second() {
+        let mut buf = FrameBuffer::new(RING_BUFFER_CAPACITY);
+        (0..600).for_each(|_| buf.push_frame(10.0));
+        (0..50).for_each(|_| buf.push_frame(20.0));
+        let m = buf.compute_metrics();
+        assert_eq!(m.fps_avg.unwrap().round(), 50.0);
+        assert_eq!(m.frametime_avg_ms.unwrap().round(), 20.0);
+    }
+
+    #[test]
+    fn a_game_that_stopped_drawing_is_not_live() {
+        let mut buf = FrameBuffer::new(8);
+        assert!(!buf.is_live(Instant::now()));
+        buf.record_present_qpc(10_000);
+        let now = Instant::now();
+        assert!(buf.is_live(now));
+        assert!(!buf.is_live(now + STALE_AFTER));
     }
 
     #[test]

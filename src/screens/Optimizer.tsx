@@ -1,40 +1,26 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect } from 'react';
 import { usePresetsStore } from '../stores/presetsStore';
 import { useAppStore } from '../stores/appStore';
 import { PresetCard } from '../components/PresetCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { useToast } from '../components/ToastNotification';
-import { api } from '../lib/api';
+import { explain } from '../lib/missing';
 import s from './shared.module.css';
 
 export function Optimizer() {
-  const { presets, fetch, apply, rollback, applyingId, rollingBackId } = usePresetsStore();
-  const { serviceOnline, checkService } = useAppStore();
+  const { presets, fetch, apply, rollback, applyingId, rollingBackId, error } = usePresetsStore();
+  const { serviceOnline, serviceStart, startService } = useAppStore();
   const { toast } = useToast();
-  const [launching, setLaunching] = useState(false);
+  const launching = serviceStart === 'starting';
 
-  useEffect(() => { fetch(); }, [fetch]);
-
-  const handleLaunchService = useCallback(async () => {
-    setLaunching(true);
-    try {
-      await api.launchService();
-      setTimeout(async () => {
-        await checkService();
-        setLaunching(false);
-      }, 2500);
-    } catch {
-      toast('Could not start the service. Try running as administrator.', 'error');
-      setLaunching(false);
-    }
-  }, [checkService, toast]);
+  useEffect(() => { fetch(); }, [fetch, serviceOnline]);
 
   const handleApply = useCallback(async (presetId: string, presetName: string) => {
     try {
       await apply(presetId);
       toast(`"${presetName}" applied — rollback available`, 'success');
-    } catch {
-      toast(`Failed to apply "${presetName}"`, 'error');
+    } catch (e) {
+      toast(`Failed to apply "${presetName}": ${explain(String(e))}`, 'error');
     }
   }, [apply, toast]);
 
@@ -42,8 +28,8 @@ export function Optimizer() {
     try {
       await rollback(presetId);
       toast(`"${presetName}" rolled back`, 'info');
-    } catch {
-      toast(`Failed to roll back "${presetName}"`, 'error');
+    } catch (e) {
+      toast(`Failed to roll back "${presetName}": ${explain(String(e))}`, 'error');
     }
   }, [rollback, toast]);
 
@@ -64,11 +50,13 @@ export function Optimizer() {
         <div className={s.card} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, borderColor: 'rgba(245,166,35,0.35)', background: 'rgba(245,166,35,0.05)' }}>
           <div>
             <p style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--color-warning)', margin: 0 }}>⚠ Service offline</p>
-            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>Presets cannot be applied until the Framelode service is running.</p>
+            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)', margin: '2px 0 0' }}>{serviceStart === 'failed'
+              ? 'The service did not start. Allow it as administrator and try again.'
+              : 'Presets cannot be applied until the Framelode service is running.'}</p>
           </div>
           <button
             className={s.btnPrimary}
-            onClick={handleLaunchService}
+            onClick={startService}
             disabled={launching}
             style={{ flexShrink: 0, fontSize: 'var(--text-xs)', padding: '7px 16px' }}
           >
@@ -97,7 +85,7 @@ export function Optimizer() {
       )}
 
       <div className={s.section}>
-        <span className={s.sectionTitle}>Available ({available.length})</span>
+        <span className={s.sectionTitle}>Available{error ? '' : ` (${available.length})`}</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {available.map(p => (
             <PresetCard
@@ -116,7 +104,7 @@ export function Optimizer() {
       {presets.length === 0 && (
         <div className={s.emptyState}>
           <span className={s.emptyIcon}>⚡</span>
-          <span className={s.emptyText}>No presets found. Make sure the service is running.</span>
+          <span className={s.emptyText}>{error ? explain(error) : 'No presets found.'}</span>
         </div>
       )}
     </main>

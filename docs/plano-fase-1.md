@@ -66,7 +66,8 @@ Programa de teste fora do app, em 2 jogos reais: um DirectX 12 e um Vulkan.
 - Rodada da impeccable com 3 esboços diferentes de HUD + app. Você escolhe olhando.
 - O `DESIGN.md` é gravado a partir do que foi construído, como a impeccable pede.
 
-### 3. App ligado de verdade
+### 3. App ligado de verdade: feito, falta o repositório
+Conferido em 30/12/2026 no app real, com `node .claude/skills/verify/app.cjs`. O nome do repositório no GitHub espera o seu sim. A cópia dos dados foi testada em uma pasta separada, ainda não no instalador.
 - Troca do nome num PR próprio, antes do resto: app, executáveis, repositório e pasta de dados.
 - Quem usou a beta não perde nada: ajustes e registros de "desfazer" são copiados da pasta antiga, que não é apagada.
 - Um só contrato entre Rust e tela, com teste que falha se os formatos divergirem.

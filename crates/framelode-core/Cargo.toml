@@ -11,3 +11,6 @@ chrono = { workspace = true }
 bincode = { workspace = true }
 thiserror = { workspace = true }
 anyhow = { workspace = true }
+
+[dev-dependencies]
+ts-rs = { version = "12", features = ["chrono-impl", "uuid-impl"] }

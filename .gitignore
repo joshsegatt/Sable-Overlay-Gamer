@@ -31,3 +31,7 @@ src-tauri/binaries/
 
 # Capturas de revisão visual (geradas)
 .impeccable/review/
+
+# Provas do app rodando (geradas pela skill verify)
+.verify/
+.playwright-cli/

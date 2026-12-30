@@ -1,54 +1,63 @@
 // stores/benchmarkStore.ts — Benchmark sessions state
 
 import { create } from 'zustand';
-import { api, BenchmarkSession, BottleneckDiagnosis } from '../lib/api';
+import { api } from '../lib/api';
+import type { BenchmarkSession, BottleneckDiagnosis } from '../lib/api';
 
 interface BenchmarkStore {
   sessions: BenchmarkSession[];
-  isLoading: boolean;
-  activeGameId: string | null;
+  error: string | null;
   isBenchmarking: boolean;
-  report: BottleneckDiagnosis[];
+  report: BottleneckDiagnosis[] | null;
+  reportError: string | null;
 
   fetch: () => Promise<void>;
-  startBenchmark: (gameId: string) => Promise<void>;
+  startBenchmark: (gameId: string | null) => Promise<void>;
   stopBenchmark: () => Promise<void>;
   fetchReport: (sessionId: string) => Promise<void>;
 }
 
-export const useBenchmarkStore = create<BenchmarkStore>((set) => ({
+export const useBenchmarkStore = create<BenchmarkStore>((set, get) => ({
   sessions: [],
-  isLoading: false,
-  activeGameId: null,
+  error: null,
   isBenchmarking: false,
-  report: [],
+  report: null,
+  reportError: null,
 
   fetch: async () => {
-    set({ isLoading: true });
     try {
-      const sessions = await api.getBenchmarkSessions();
-      set({ sessions: Array.isArray(sessions) ? sessions : [], isLoading: false });
-    } catch {
-      set({ isLoading: false });
+      set({ sessions: await api.getBenchmarkSessions(), error: null });
+    } catch (e) {
+      set({ error: String(e) });
     }
   },
 
   startBenchmark: async (gameId) => {
-    await api.startBenchmark(gameId);
-    set({ activeGameId: gameId, isBenchmarking: true });
+    try {
+      await api.startBenchmark(gameId);
+      set({ isBenchmarking: true, error: null });
+    } catch (e) {
+      set({ error: String(e) });
+    }
   },
 
   stopBenchmark: async () => {
-    await api.stopBenchmark();
-    set({ isBenchmarking: false, activeGameId: null });
+    try {
+      await api.stopBenchmark();
+      set({ isBenchmarking: false });
+      await get().fetch();
+    } catch (e) {
+      // Sem o serviço a gravação já se perdeu; não há o que parar.
+      set({ isBenchmarking: false, error: String(e) });
+    }
   },
 
   fetchReport: async (sessionId) => {
+    set({ report: null, reportError: null });
     try {
-      const report = await api.getBottleneckReport(sessionId);
-      set({ report: Array.isArray(report) ? report : [] });
-    } catch {
-      set({ report: [] });
+      set({ report: await api.getBottleneckReport(sessionId) });
+    } catch (e) {
+      set({ reportError: String(e) });
     }
   },
 }));

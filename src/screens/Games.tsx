@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGamesStore } from '../stores/gamesStore';
+import { useAppStore } from '../stores/appStore';
+import { explain } from '../lib/missing';
 import { GameTile } from '../components/GameTile';
 import s from './shared.module.css';
 
 export function Games() {
   const navigate = useNavigate();
-  const { games, isLoading, fetch } = useGamesStore();
+  const { games, isLoading, error, fetch } = useGamesStore();
+  const serviceOnline = useAppStore(st => st.serviceOnline);
   const [query, setQuery]  = useState('');
 
-  useEffect(() => { fetch(); }, [fetch]);
+  useEffect(() => { fetch(); }, [fetch, serviceOnline]);
 
   const filtered = query
     ? games.filter(g => g.name.toLowerCase().includes(query.toLowerCase()))
@@ -20,7 +23,7 @@ export function Games() {
       <div className={s.header}>
         <div className={s.headerLeft}>
           <h1 className={s.pageTitle}>Games</h1>
-          <p className={s.pageSubtitle}>{games.length} game{games.length !== 1 ? 's' : ''} detected</p>
+          <p className={s.pageSubtitle}>{error ? '—' : `${games.length} game${games.length !== 1 ? 's' : ''} detected`}</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input
@@ -55,7 +58,7 @@ export function Games() {
         <div className={s.emptyState}>
           <span className={s.emptyIcon}>🎮</span>
           <span className={s.emptyText}>
-            {query ? 'No games match your search.' : 'No games found. Ensure Steam, Epic, or GOG is installed.'}
+            {error ? explain(error) : query ? 'No games match your search.' : 'No games found. Ensure Steam, Epic, or GOG is installed.'}
           </span>
         </div>
       )}

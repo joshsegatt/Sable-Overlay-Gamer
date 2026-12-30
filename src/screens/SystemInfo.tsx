@@ -1,33 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useAppStore } from '../stores/appStore';
 import { MetricRow } from '../components/MetricRow';
 import { StatusBadge } from '../components/StatusBadge';
-import { api } from '../lib/api';
 import s from './shared.module.css';
 
 export function SystemInfo() {
-  const { systemInfo, fetchSystemInfo, serviceOnline, checkService } = useAppStore();
-  const [launching, setLaunching] = useState(false);
-  const [launchError, setLaunchError] = useState<string | null>(null);
+  const { systemInfo, fetchSystemInfo, serviceOnline, serviceStart, startService } = useAppStore();
+  const launching = serviceStart === 'starting';
 
-  useEffect(() => {
-    checkService();
-    fetchSystemInfo();
-  }, [checkService, fetchSystemInfo]);
-
-  const handleLaunchService = async () => {
-    setLaunching(true);
-    setLaunchError(null);
-    try {
-      await api.launchService();
-      // Re-check after a short delay to allow the service to start
-      setTimeout(() => { checkService(); fetchSystemInfo(); }, 2500);
-    } catch (e) {
-      setLaunchError(String(e));
-    } finally {
-      setLaunching(false);
-    }
-  };
+  useEffect(() => { fetchSystemInfo(); }, [fetchSystemInfo, serviceOnline]);
 
   const info = systemInfo;
 
@@ -51,11 +32,11 @@ export function SystemInfo() {
               <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
                 The service runs elevated to collect hardware data and apply optimizations.
               </p>
-              {launchError && (
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-danger)', marginTop: 2 }}>{launchError}</p>
+              {serviceStart === 'failed' && (
+                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-danger)', marginTop: 2 }}>The service did not start. Allow it as administrator and try again.</p>
               )}
             </div>
-            <button className={s.btnPrimary} onClick={handleLaunchService} disabled={launching} style={{ flexShrink: 0 }}>
+            <button className={s.btnPrimary} onClick={startService} disabled={launching} style={{ flexShrink: 0 }}>
               {launching ? 'Starting…' : 'Start Service'}
             </button>
           </div>

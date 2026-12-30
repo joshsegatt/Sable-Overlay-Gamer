@@ -21,7 +21,7 @@ export default defineConfig(async () => ({
     watch: {
       // Workspace target/ lives at repo root. Watching framelode_lib.dll on
       // Windows throws EBUSY while the linker holds the file.
-      ignored: ["**/src-tauri/**", "**/target/**", "**/binaries/**"],
+      ignored: ["**/src-tauri/**", "**/target/**", "**/binaries/**", "**/.verify/**"],
     },
   },
 }));

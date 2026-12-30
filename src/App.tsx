@@ -87,13 +87,11 @@ function AppLayout() {
 }
 
 export function App() {
-  const { isFirstRun, checkService, loadSettings, fetchSystemInfo } = useAppStore();
+  const { ready, isFirstRun, init } = useAppStore();
 
-  useEffect(() => {
-    checkService();
-    loadSettings();
-    fetchSystemInfo();
-  }, [checkService, loadSettings, fetchSystemInfo]);
+  useEffect(() => { void init(); }, [init]);
+
+  if (!ready) return null;
 
   return (
     <ToastProvider>

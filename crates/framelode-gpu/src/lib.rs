@@ -2,8 +2,8 @@
 //
 // Adapter pick: DXGI Factory6 HIGH_PERFORMANCE (not adapter 0 — that is
 // the iGPU on most laptops).
-// VRAM total: DedicatedVideoMemory. Used: QueryVideoMemoryInfo CurrentUsage.
-// Load: NVAPI GetUsages on NVIDIA, else PDH GPU Engine counter.
+// VRAM total: DedicatedVideoMemory.
+// Load: NVAPI GetUsages on NVIDIA. O resto vem do PresentMon, no serviço.
 
 use anyhow::{bail, Context, Result};
 use framelode_core::{GpuInfo, GpuMetrics, GpuVendor};
@@ -24,21 +24,7 @@ pub fn get_gpu_metrics() -> GpuMetrics {
         _ => GpuMetrics::default(),
     };
 
-    if let Ok((used, total)) = dxgi::get_vram_usage() {
-        if m.vram_used_mb.is_none() {
-            m.vram_used_mb = Some(used);
-        }
-        if m.vram_total_mb.is_none() {
-            m.vram_total_mb = Some(total);
-        }
-    }
-
-    if m.gpu_usage_pct.is_none() {
-        if let Some(pct) = pdh::gpu_engine_usage_pct() {
-            m.gpu_usage_pct = Some(pct);
-        }
-    }
-
+    m.vram_total_mb = info.map(|i| i.vram_total_mb);
     m
 }
 
@@ -122,27 +108,6 @@ mod dxgi {
                 driver_version: get_driver_version_from_registry(),
                 vram_total_mb: (desc.DedicatedVideoMemory / (1024 * 1024)) as u64,
             })
-        }
-    }
-
-    pub fn get_vram_usage() -> Result<(u64, u64)> {
-        unsafe {
-            let adapter = open_adapter()?;
-            let desc = adapter.GetDesc1().context("GetDesc1")?;
-            let total = (desc.DedicatedVideoMemory / (1024 * 1024)) as u64;
-
-            let used = match adapter.cast::<IDXGIAdapter3>() {
-                Ok(adapter3) => {
-                    let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
-                    adapter3
-                        .QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info)
-                        .context("QueryVideoMemoryInfo")?;
-                    info.CurrentUsage / (1024 * 1024)
-                }
-                Err(_) => 0,
-            };
-
-            Ok((used, total))
         }
     }
 
@@ -302,126 +267,6 @@ mod nvapi {
             gpu_usage_pct: Some(pct),
             ..GpuMetrics::default()
         })
-    }
-}
-
-/// PDH `GPU Engine(*)\Utilization Percentage`.
-/// First collect primes the query (PDH rule). Later polls average 3D engines.
-mod pdh {
-    use std::sync::Mutex;
-    use windows::core::{PCWSTR, PWSTR};
-    use windows::Win32::System::Performance::*;
-
-    const PDH_MORE_DATA: u32 = 0x8000_07D2;
-
-    struct Query {
-        handle: PDH_HQUERY,
-        counter: PDH_HCOUNTER,
-        primed: bool,
-    }
-
-    unsafe impl Send for Query {}
-
-    fn open() -> Option<Query> {
-        unsafe {
-            let mut handle = PDH_HQUERY::default();
-            if PdhOpenQueryW(PCWSTR::null(), 0, &mut handle) != 0 {
-                return None;
-            }
-            let path: Vec<u16> = "\\GPU Engine(*)\\Utilization Percentage\0"
-                .encode_utf16()
-                .collect();
-            let mut counter = PDH_HCOUNTER::default();
-            if PdhAddEnglishCounterW(handle, PCWSTR(path.as_ptr()), 0, &mut counter) != 0 {
-                let _ = PdhCloseQuery(handle);
-                return None;
-            }
-            Some(Query {
-                handle,
-                counter,
-                primed: false,
-            })
-        }
-    }
-
-    fn name_has_3d(sz: PWSTR) -> bool {
-        if sz.is_null() {
-            return false;
-        }
-        let s = unsafe { sz.to_string().unwrap_or_default() }.to_ascii_lowercase();
-        s.contains("engtype_3d") || s.contains("3d")
-    }
-
-    pub fn gpu_engine_usage_pct() -> Option<f32> {
-        static Q: Mutex<Option<Query>> = Mutex::new(None);
-        let mut guard = Q.lock().ok()?;
-        if guard.is_none() {
-            *guard = open();
-        }
-        let q = guard.as_mut()?;
-
-        unsafe {
-            if PdhCollectQueryData(q.handle) != 0 {
-                return None;
-            }
-            if !q.primed {
-                q.primed = true;
-                return None;
-            }
-
-            let mut buf_size = 0u32;
-            let mut item_count = 0u32;
-            let first = PdhGetFormattedCounterArrayW(
-                q.counter,
-                PDH_FMT_DOUBLE,
-                &mut buf_size,
-                &mut item_count,
-                None,
-            );
-            if first != 0 && first != PDH_MORE_DATA {
-                return None;
-            }
-            if buf_size == 0 || item_count == 0 {
-                return None;
-            }
-
-            let mut raw = vec![0u8; buf_size as usize];
-            let items = raw.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
-            if PdhGetFormattedCounterArrayW(
-                q.counter,
-                PDH_FMT_DOUBLE,
-                &mut buf_size,
-                &mut item_count,
-                Some(items),
-            ) != 0
-            {
-                return None;
-            }
-
-            let slice = std::slice::from_raw_parts(items, item_count as usize);
-            let mut sum = 0.0f64;
-            let mut n = 0u32;
-            let mut sum_all = 0.0f64;
-            let mut n_all = 0u32;
-            for item in slice {
-                let v = item.FmtValue.Anonymous.doubleValue;
-                if !v.is_finite() || v < 0.0 {
-                    continue;
-                }
-                sum_all += v;
-                n_all += 1;
-                if name_has_3d(item.szName) {
-                    sum += v;
-                    n += 1;
-                }
-            }
-
-            let (s, c) = if n > 0 { (sum, n) } else { (sum_all, n_all) };
-            if c == 0 {
-                return None;
-            }
-            Some((s / f64::from(c)).clamp(0.0, 100.0) as f32)
-        }
     }
 }
 

@@ -331,6 +331,14 @@
   color: var(--color-text-muted);
 }
 
+/* Por que a leitura está em "—". */
+.reason {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
 .statusDot {
   width: 6px;
   height: 6px;

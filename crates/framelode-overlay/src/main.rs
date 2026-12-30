@@ -4,7 +4,8 @@
 
 use anyhow::Result;
 use framelode_core::{
-    OverlayConfig, OverlayPosition, ServiceRequest, ServiceResponse, TelemetrySnapshot, PIPE_NAME,
+    call_service, read_settings, settings_path, OverlayConfig, OverlayPosition, ServiceRequest, ServiceResponse,
+    TelemetrySnapshot,
 };
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,7 +16,7 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const UPDATE_INTERVAL_MS: u64 = 1000;
+const UPDATE_INTERVAL_MS: u64 = 500;
 const COLOR_KEY: u32 = 0x00FF00FF;
 const PANEL_BG: u32 = 0x000E1014;
 const ACCENT: u32 = 0x00FF8B3D;
@@ -31,6 +32,7 @@ const MARGIN: i32 = 14;
 struct OverlayState {
     telemetry: TelemetrySnapshot,
     config: OverlayConfig,
+    service_online: bool,
     visible: bool,
     hwnd: isize,
 }
@@ -48,7 +50,8 @@ fn main() -> Result<()> {
 
     let state = Arc::new(Mutex::new(OverlayState {
         telemetry: TelemetrySnapshot::default(),
-        config: OverlayConfig::default(),
+        config: read_settings(&settings_path()).overlay,
+        service_online: false,
         visible: true,
         hwnd: 0,
     }));
@@ -59,34 +62,33 @@ fn main() -> Result<()> {
         std::thread::Builder::new()
             .name("overlay-poll".to_string())
             .spawn(move || {
-                let mut prev_pos = OverlayPosition::TopLeft;
-                let mut prev_scale: f32 = 1.0;
+                let mut placed = None;
                 loop {
-                    std::thread::sleep(Duration::from_millis(UPDATE_INTERVAL_MS));
-                    if let Some(cfg) = read_overlay_config() {
-                        let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
-                        st.config = cfg;
-                        st.visible = st.config.enabled;
+                    let config = read_overlay_config();
+                    let telemetry = read_telemetry();
+                    let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(config) = config {
+                        st.visible = config.enabled;
+                        st.config = config;
                     }
-                    if let Some(snap) = read_telemetry() {
-                        let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
-                        st.telemetry = snap;
-                    }
-                    let st = state.lock().unwrap_or_else(|p| p.into_inner());
-                    let cur_pos = st.config.position.clone();
-                    let cur_scale = st.config.scale;
-                    let hwnd_val = st.hwnd;
+                    st.service_online = telemetry.is_some();
+                    // Sem resposta, o último valor já não vale.
+                    st.telemetry = telemetry.unwrap_or_default();
+                    let hwnd = st.hwnd;
                     let (w, h) = hud_size(&st.config);
+                    let (x, y) = position(&st.config.position, w, h);
                     drop(st);
-                    if hwnd_val != 0 && (cur_pos != prev_pos || (cur_scale - prev_scale).abs() > 0.01) {
-                        let hw = HWND(hwnd_val as *mut _);
-                        let (x, y) = position(&cur_pos, w, h);
+                    if hwnd != 0 {
+                        let hwnd = HWND(hwnd as *mut _);
                         unsafe {
-                            let _ = SetWindowPos(hw, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+                            if placed != Some((x, y, w, h)) {
+                                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+                                placed = Some((x, y, w, h));
+                            }
+                            let _ = InvalidateRect(Some(hwnd), None, true);
                         }
-                        prev_pos = cur_pos;
-                        prev_scale = cur_scale;
                     }
+                    std::thread::sleep(Duration::from_millis(UPDATE_INTERVAL_MS));
                 }
             })?;
     }
@@ -138,7 +140,7 @@ unsafe fn run_window() -> Result<()> {
     };
     RegisterClassExW(&wc);
 
-    let cfg = OverlayConfig::default();
+    let cfg = STATE.get().map(|s| s.lock().unwrap_or_else(|p| p.into_inner()).config.clone()).unwrap_or_default();
     let (w, h) = hud_size(&cfg);
     let (x, y) = position(&cfg.position, w, h);
     let title: Vec<u16> = "Framelode Overlay\0".encode_utf16().collect();
@@ -162,7 +164,6 @@ unsafe fn run_window() -> Result<()> {
         s.lock().unwrap_or_else(|p| p.into_inner()).hwnd = hwnd.0 as isize;
     }
     SetLayeredWindowAttributes(hwnd, COLORREF(COLOR_KEY), 0, LWA_COLORKEY);
-    SetTimer(Some(hwnd), 1, UPDATE_INTERVAL_MS as u32, None);
     info!("Overlay window created");
 
     let mut msg = MSG::default();
@@ -189,10 +190,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 paint(hwnd, hdc);
                 EndPaint(hwnd, &ps);
             }
-            LRESULT(0)
-        }
-        WM_TIMER => {
-            InvalidateRect(Some(hwnd), None, true);
             LRESULT(0)
         }
         WM_DESTROY => {
@@ -247,7 +244,12 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
     let right = inner.right - 10;
     let mut y = inner.top + 8;
 
-    let process = t.frames.target_process.as_deref().unwrap_or("-");
+    let process = match &t.frames.target_process {
+        Some(name) => name,
+        None if !state.service_online => "serviço desligado",
+        None if !t.frame_source_online => "sem permissão",
+        None => "sem jogo",
+    };
     select_font(hdc, label_font);
     draw_text(hdc, "FRAMELODE", left, y, LABEL);
     draw_text_right(hdc, process, right, y, MUTED);
@@ -261,7 +263,7 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
         select_font(hdc, value_font);
         let main = match fps {
             Some(v) => format!("{:.0}", v),
-            None => "-".into(),
+            None => "—".into(),
         };
         let color = fps.map(fps_color).unwrap_or(MUTED);
         if let Some(low) = low {
@@ -279,7 +281,7 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
         select_font(hdc, value_font);
         let text = match t.frames.frametime_avg_ms {
             Some(v) => format!("{v:.1} ms"),
-            None => "-".into(),
+            None => "—".into(),
         };
         draw_text_right(hdc, &text, right, y, VALUE);
         y += 18;
@@ -299,7 +301,7 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
         select_font(hdc, value_font);
         let (text, color) = match t.gpu.gpu_temp_c {
             Some(v) => (format!("{v:.0}"), temp_color(v)),
-            None => ("-".into(), MUTED),
+            None => ("—".into(), MUTED),
         };
         draw_text_right(hdc, &text, right, y, color);
         y += 18;
@@ -313,7 +315,7 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
                 format!("{:.1}/{:.0}", mb_to_gb(u), mb_to_gb(tot))
             }
             (Some(u), _) => format!("{:.1}G", mb_to_gb(u)),
-            _ => "-".into(),
+            _ => "—".into(),
         };
         draw_text_right(hdc, &text, right, y, VALUE);
         y += 18;
@@ -324,7 +326,7 @@ unsafe fn paint(hwnd: HWND, hdc: HDC) {
         select_font(hdc, value_font);
         let text = match t.ram_used_mb {
             Some(u) => format!("{:.1}G", u as f64 / 1024.0),
-            None => "-".into(),
+            None => "—".into(),
         };
         draw_text_right(hdc, &text, right, y, VALUE);
         y += 18;
@@ -360,7 +362,7 @@ unsafe fn row_pct(
     select_font(hdc, value_font);
     let (text, color) = match pct {
         Some(v) => (format!("{v:.0}%"), usage_color(v)),
-        None => ("-".into(), MUTED),
+        None => ("—".into(), MUTED),
     };
     draw_text_right(hdc, &text, right, y, color);
 }
@@ -464,73 +466,16 @@ fn position(pos: &OverlayPosition, w: i32, h: i32) -> (i32, i32) {
     }
 }
 
-fn pipe_call(req: ServiceRequest) -> Option<ServiceResponse> {
-    use windows::Win32::Foundation::GENERIC_READ;
-    use windows::Win32::Storage::FileSystem::*;
-    let pipe_name: Vec<u16> = format!("{PIPE_NAME}\0").encode_utf16().collect();
-    let pipe = unsafe {
-        CreateFileW(
-            PCWSTR(pipe_name.as_ptr()),
-            GENERIC_READ.0 | 0x40000000u32,
-            FILE_SHARE_NONE,
-            None,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            None,
-        )
-    };
-    let pipe = match pipe {
-        Ok(h) if !h.is_invalid() => h,
-        _ => return None,
-    };
-    let encoded = bincode::serialize(&req).ok()?;
-    let len = (encoded.len() as u32).to_le_bytes();
-    let ok = unsafe {
-        WriteFile(pipe, Some(&len), None, None).is_ok() && WriteFile(pipe, Some(&encoded), None, None).is_ok()
-    };
-    if !ok {
-        unsafe {
-            let _ = CloseHandle(pipe);
-        }
-        return None;
-    }
-    let mut len_buf = [0u8; 4];
-    let mut n = 0u32;
-    if unsafe { ReadFile(pipe, Some(&mut len_buf), Some(&mut n), None) }.is_err() || n != 4 {
-        unsafe {
-            let _ = CloseHandle(pipe);
-        }
-        return None;
-    }
-    let msg_len = u32::from_le_bytes(len_buf) as usize;
-    if msg_len == 0 || msg_len > 65536 {
-        unsafe {
-            let _ = CloseHandle(pipe);
-        }
-        return None;
-    }
-    let mut buf = vec![0u8; msg_len];
-    let mut n2 = 0u32;
-    let ok = unsafe { ReadFile(pipe, Some(&mut buf), Some(&mut n2), None) }.is_ok();
-    unsafe {
-        let _ = CloseHandle(pipe);
-    }
-    if !ok {
-        return None;
-    }
-    bincode::deserialize(&buf).ok()
-}
-
 fn read_telemetry() -> Option<TelemetrySnapshot> {
-    match pipe_call(ServiceRequest::GetTelemetry) {
-        Some(ServiceResponse::Telemetry(s)) => Some(s),
+    match call_service(&ServiceRequest::GetTelemetry) {
+        Ok(ServiceResponse::Telemetry(s)) => Some(s),
         _ => None,
     }
 }
 
 fn read_overlay_config() -> Option<OverlayConfig> {
-    match pipe_call(ServiceRequest::GetOverlayConfig) {
-        Some(ServiceResponse::OverlayConfig(c)) => Some(c),
+    match call_service(&ServiceRequest::GetOverlayConfig) {
+        Ok(ServiceResponse::OverlayConfig(c)) => Some(c),
         _ => None,
     }
 }

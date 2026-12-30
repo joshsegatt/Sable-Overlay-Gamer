@@ -13,11 +13,14 @@
 #![allow(unused_imports, unused_variables, dead_code, unused_must_use, unreachable_code, unused_mut, unused_assignments)]
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sensors;
+
 use anyhow::Result;
 use framelode_core::{
     AppSettings, BenchmarkMetricsSet, BenchmarkSession, BottleneckDiagnosis, BottleneckKind,
-    CpuMetrics, FrameMetrics, GameEntry, GpuMetrics, OverlayConfig, Preset, ServiceRequest,
-    ServiceResponse, SystemInfo, TelemetrySnapshot, PIPE_NAME, data_dir, migrate_beta_data,
+    CpuMetrics, FrameMetrics, GameEntry, GpuMetrics, Preset, ServiceRequest,
+    ServiceResponse, SystemInfo, TelemetrySnapshot, PIPE_NAME, data_dir, migrate_beta_data, read_settings,
+    settings_path, write_json,
 };
 use framelode_etw::EtwSession;
 use framelode_games::detect_all_games;
@@ -74,15 +77,21 @@ struct ServiceState {
     benchmark_start_snapshot: Option<BenchmarkMetricsSet>,
     benchmark_game_id: Option<Uuid>,
     benchmark_game_name: Option<String>,
+    /// Última leitura com quadros do jogo gravado: ele costuma parar de desenhar quando a pessoa sai para clicar em parar.
+    benchmark_last: Option<TelemetrySnapshot>,
     sessions: Vec<BenchmarkSession>,
-    overlay_config: OverlayConfig,
+    sensors: sensors::Shared,
     last_telemetry: TelemetrySnapshot,
 }
 
 impl ServiceState {
     fn new() -> Self {
         let games = detect_all_games();
-        let presets = bundled_presets();
+        let preset_engine = PresetEngine::new();
+        let mut presets = bundled_presets();
+        for p in &mut presets {
+            p.is_applied = preset_engine.is_applied(p.id);
+        }
         let mut etw = EtwSession::new();
         if let Err(e) = etw.start() {
             warn!("ETW session could not start: {e} — frame metrics unavailable");
@@ -98,14 +107,18 @@ impl ServiceState {
             warn!("PDH GPU counter unavailable — GPU utilization will not be reported");
         }
 
+        let sensors = sensors::Shared::default();
+        let shared = Arc::clone(&sensors);
+        std::thread::spawn(move || sensors::watch(shared));
+
         let sessions = load_sessions_from_disk();
         info!("Loaded {} benchmark sessions from disk", sessions.len());
 
         Self {
-            settings: load_settings_from_disk(),
+            settings: read_settings(&settings_path()),
             games,
             presets,
-            preset_engine: PresetEngine::new(),
+            preset_engine,
             etw,
             pdh_cpu,
             pdh_gpu,
@@ -114,9 +127,17 @@ impl ServiceState {
             benchmark_start_snapshot: None,
             benchmark_game_id: None,
             benchmark_game_name: None,
+            benchmark_last: None,
             sessions,
-            overlay_config: OverlayConfig::default(),
+            sensors,
             last_telemetry: TelemetrySnapshot::default(),
+        }
+    }
+
+    fn refresh_applied(&mut self, preset_id: Uuid) {
+        let applied = self.preset_engine.is_applied(preset_id);
+        if let Some(p) = self.presets.iter_mut().find(|p| p.id == preset_id) {
+            p.is_applied = applied;
         }
     }
 }
@@ -151,7 +172,11 @@ fn main() -> Result<()> {
                     // PDH must be collected each tick to compute the CPU rate over the interval.
                     let cpu_pct = pdh_collect_and_read(&st.pdh_cpu);
                     let gpu_pct = pdh_collect_gpu_utilization(&st.pdh_gpu);
-                    st.last_telemetry = collect_telemetry(&st.etw, cpu_pct, gpu_pct);
+                    let sensors = st.sensors.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                    st.last_telemetry = collect_telemetry(&st.etw, cpu_pct, gpu_pct, sensors);
+                    if st.benchmark_active && same_game(st.benchmark_last.as_ref(), &st.last_telemetry) {
+                        st.benchmark_last = Some(st.last_telemetry.clone());
+                    }
                 }
             })?;
     }
@@ -180,14 +205,14 @@ fn main() -> Result<()> {
 fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
     let pipe_name: Vec<u16> = format!("{}\0", PIPE_NAME).encode_utf16().collect();
 
-    // Build a DACL that allows SYSTEM, Administrators and Authenticated Users.
+    // Build a DACL that allows SYSTEM, Administrators and users logged on at this PC.
     // This prevents sandboxed/low-integrity processes from sending arbitrary
     // ApplyPreset commands to the elevated service.
     let mut maybe_sa: Option<windows::Win32::Security::SECURITY_ATTRIBUTES> = None;
     let mut sd_ptr: windows::Win32::Security::PSECURITY_DESCRIPTOR =
         windows::Win32::Security::PSECURITY_DESCRIPTOR::default();
     let sddl: Vec<u16> =
-        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;AU)\0".encode_utf16().collect();
+        "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)\0".encode_utf16().collect();
     unsafe {
         use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION};
         let ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -211,7 +236,7 @@ fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
         CreateNamedPipeW(
             windows::core::PCWSTR(pipe_name.as_ptr()),
             PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             255,   // max instances — allow Tauri + overlay + debug clients simultaneously
             65536, // out buffer
             65536, // in buffer
@@ -231,6 +256,11 @@ fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
 
     // Block until a client connects
     unsafe { ConnectNamedPipe(pipe, None).ok() };
+
+    if !same_session(pipe) {
+        unsafe { windows::Win32::Foundation::CloseHandle(pipe) };
+        anyhow::bail!("Client from another Windows session refused");
+    }
 
     // Message loop for this client
     loop {
@@ -269,6 +299,16 @@ fn serve_one_client(state: &Arc<Mutex<ServiceState>>) -> Result<()> {
     Ok(())
 }
 
+/// Outra conta logada neste PC, por troca rápida de usuário, também não pode mandar pedidos.
+fn same_session(pipe: HANDLE) -> bool {
+    let (mut client, mut server) = (0u32, 0u32);
+    unsafe {
+        GetNamedPipeClientSessionId(pipe, &mut client).is_ok()
+            && GetNamedPipeServerSessionId(pipe, &mut server).is_ok()
+            && client == server
+    }
+}
+
 fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> ServiceResponse {
     let mut st = state.lock().unwrap_or_else(|p| p.into_inner());
 
@@ -289,41 +329,33 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
         ServiceRequest::GetPresets => ServiceResponse::Presets(st.presets.clone()),
 
         ServiceRequest::ApplyPreset { preset_id } => {
-            if let Some(preset) = st.presets.iter().find(|p| p.id == preset_id).cloned() {
-                match st.preset_engine.apply(&preset) {
-                    Ok(()) => {
-                        // Mark preset as applied
-                        if let Some(p) = st.presets.iter_mut().find(|p| p.id == preset_id) {
-                            p.is_applied = true;
-                        }
-                        ServiceResponse::PresetApplied { preset_id }
-                    }
-                    Err(e) => ServiceResponse::Error(format!("Apply failed: {e}")),
-                }
-            } else {
-                ServiceResponse::Error(format!("Preset not found: {preset_id}"))
+            let Some(preset) = st.presets.iter().find(|p| p.id == preset_id).cloned() else {
+                return ServiceResponse::Error(format!("Preset not found: {preset_id}"));
+            };
+            let result = st.preset_engine.apply(&preset);
+            st.refresh_applied(preset_id);
+            match result {
+                Ok(()) => ServiceResponse::PresetApplied { preset_id },
+                Err(e) => ServiceResponse::Error(format!("Apply failed: {e:#}")),
             }
         }
 
         ServiceRequest::RollbackPreset { preset_id } => {
-            match st.preset_engine.rollback(preset_id) {
-                Ok(()) => {
-                    if let Some(p) = st.presets.iter_mut().find(|p| p.id == preset_id) {
-                        p.is_applied = false;
-                    }
-                    ServiceResponse::PresetRolledBack { preset_id }
-                }
-                Err(e) => ServiceResponse::Error(format!("Rollback failed: {e}")),
+            let result = st.preset_engine.rollback(preset_id);
+            st.refresh_applied(preset_id);
+            match result {
+                Ok(()) => ServiceResponse::PresetRolledBack { preset_id },
+                Err(e) => ServiceResponse::Error(format!("Rollback failed: {e:#}")),
             }
         }
 
-        ServiceRequest::SetOverlayConfig(config) => {
-            st.overlay_config = config;
+        ServiceRequest::SetSettings(settings) => {
+            st.settings = settings;
             ServiceResponse::Pong
         }
 
         ServiceRequest::GetOverlayConfig => {
-            ServiceResponse::OverlayConfig(st.overlay_config.clone())
+            ServiceResponse::OverlayConfig(st.settings.overlay.clone())
         }
 
         ServiceRequest::GetBenchmarkSessions => {
@@ -332,15 +364,17 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
 
         ServiceRequest::StartBenchmark { game_id } => {
             let game_name = st.games.iter()
-                .find(|g| g.id == game_id)
+                .find(|g| Some(g.id) == game_id)
                 .map(|g| g.name.clone())
+                .or_else(|| st.last_telemetry.frames.target_process.clone())
                 .unwrap_or_else(|| "Unknown game".to_string());
             st.benchmark_active = true;
             st.benchmark_start_time = Some(Instant::now());
             st.benchmark_start_snapshot = Some(metrics_set_from_telemetry(&st.last_telemetry));
-            st.benchmark_game_id = Some(game_id);
+            st.benchmark_game_id = game_id;
+            st.benchmark_last = Some(st.last_telemetry.clone()).filter(|t| same_game(None, t));
             st.benchmark_game_name = Some(game_name);
-            info!("Benchmark started for game {game_id}");
+            info!("Benchmark started");
             ServiceResponse::BenchmarkStarted
         }
 
@@ -352,7 +386,8 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
                 .take()
                 .map(|t| t.elapsed().as_secs() as u32)
                 .unwrap_or(0);
-            let after = metrics_set_from_telemetry(&st.last_telemetry);
+            let last = st.benchmark_last.take().unwrap_or_else(|| st.last_telemetry.clone());
+            let after = metrics_set_from_telemetry(&last);
             let session = BenchmarkSession {
                 id: Uuid::new_v4(),
                 game_id: st.benchmark_game_id.take().unwrap_or(Uuid::nil()),
@@ -363,7 +398,7 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
                 before: st.benchmark_start_snapshot.take(),
                 after: Some(after),
                 label: None,
-                frametime_history: st.last_telemetry.frames.frametime_history.clone(),
+                frametime_history: last.frames.frametime_history,
             };
             if let Err(e) = save_session_to_disk(&session) {
                 warn!("Failed to persist benchmark session: {e}");
@@ -379,7 +414,11 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
             let snap = if let Some(session) = st.sessions.iter().find(|s| s.id == session_id) {
                 let metrics = session.after.as_ref().or(session.before.as_ref());
                 metrics
-                    .map(benchmark_metrics_to_snapshot)
+                    .map(|m| {
+                        let mut snap = benchmark_metrics_to_snapshot(m);
+                        snap.gpu.vram_total_mb = st.last_telemetry.gpu.vram_total_mb;
+                        snap
+                    })
                     .unwrap_or_else(|| st.last_telemetry.clone())
             } else {
                 st.last_telemetry.clone()
@@ -392,43 +431,44 @@ fn handle_request(req: ServiceRequest, state: &Arc<Mutex<ServiceState>>) -> Serv
 
 // ─── Telemetry Collection ─────────────────────────────────────────────────────
 
-fn collect_telemetry(etw: &EtwSession, cpu_pct: Option<f32>, gpu_pct: Option<f32>) -> TelemetrySnapshot {
+fn collect_telemetry(
+    etw: &EtwSession,
+    cpu_pct: Option<f32>,
+    gpu_pct: Option<f32>,
+    sensors: Option<GpuMetrics>,
+) -> TelemetrySnapshot {
+    let sensor_source_online = sensors.is_some();
+    let read = sensors.unwrap_or_default();
     let mut gpu = get_gpu_metrics();
-    // PDH-sourced GPU utilization fills in when vendor SDK returns nothing
-    if gpu.gpu_usage_pct.is_none() {
-        gpu.gpu_usage_pct = gpu_pct;
-    }
-    let frames = etw.get_active_metrics();
-    let (ram_used, ram_total) = get_ram_usage();
-    let cpu = get_cpu_metrics(cpu_pct);
+    // Sem o PresentMon, sobra o uso pelo driver da NVIDIA ou pelo contador do Windows.
+    gpu.gpu_usage_pct = read.gpu_usage_pct.or(gpu.gpu_usage_pct).or(gpu_pct);
+    gpu.gpu_temp_c = read.gpu_temp_c;
+    gpu.core_clock_mhz = read.core_clock_mhz;
+    gpu.vram_used_mb = read.vram_used_mb;
+    let ram = get_ram_usage();
 
     TelemetrySnapshot {
         timestamp: Some(chrono::Utc::now()),
         gpu,
-        cpu,
-        frames,
-        ram_used_mb: Some(ram_used),
-        ram_total_mb: Some(ram_total),
+        cpu: get_cpu_metrics(cpu_pct),
+        frames: etw.get_active_metrics(),
+        ram_used_mb: ram.map(|(used, _)| used),
+        ram_total_mb: ram.map(|(_, total)| total),
+        frame_source_online: etw.is_running(),
+        sensor_source_online,
     }
 }
 
-fn get_ram_usage() -> (u64, u64) {
-    #[cfg(target_os = "windows")]
-    unsafe {
-        use windows::Win32::System::SystemInformation::GlobalMemoryStatusEx;
-        use windows::Win32::System::SystemInformation::MEMORYSTATUSEX;
+fn get_ram_usage() -> Option<(u64, u64)> {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
-        let mut ms = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
-            ..Default::default()
-        };
-        if GlobalMemoryStatusEx(&mut ms).is_ok() {
-            let total = ms.ullTotalPhys / (1024 * 1024);
-            let available = ms.ullAvailPhys / (1024 * 1024);
-            return (total - available, total);
-        }
-    }
-    (0, 0)
+    let mut ms = MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    unsafe { GlobalMemoryStatusEx(&mut ms) }.ok()?;
+    let total = ms.ullTotalPhys / (1024 * 1024);
+    Some((total - ms.ullAvailPhys / (1024 * 1024), total))
 }
 
 fn get_cpu_metrics(usage_pct: Option<f32>) -> framelode_core::CpuMetrics {
@@ -530,16 +570,14 @@ fn get_cpu_name() -> Option<String> {
 fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
     let mut diagnoses = Vec::new();
 
-    let gpu_usage = snap.gpu.gpu_usage_pct.unwrap_or(0.0);
-    let cpu_usage = snap.cpu.usage_pct.unwrap_or(0.0);
-    let gpu_temp = snap.gpu.gpu_temp_c.unwrap_or(0.0);
-    let vram_used = snap.gpu.vram_used_mb.unwrap_or(0);
-    let vram_total = snap.gpu.vram_total_mb.unwrap_or(1).max(1);
-    let fps = snap.frames.fps_avg.unwrap_or(0.0);
-    let frametime_stddev = snap.frames.frametime_stddev_ms.unwrap_or(0.0);
+    // Comparação com `None` é sempre falsa abaixo: o que não foi medido não vira diagnóstico.
+    let gpu_usage = snap.gpu.gpu_usage_pct;
+    let cpu_usage = snap.cpu.usage_pct;
+    let above = |v: Option<f32>, limit: f32| v.is_some_and(|v| v > limit);
+    let below = |v: Option<f32>, limit: f32| v.is_some_and(|v| v < limit);
 
     // GPU-bound
-    if gpu_usage > 95.0 && cpu_usage < 70.0 {
+    if above(gpu_usage, 95.0) && below(cpu_usage, 70.0) {
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::GpuBound,
             title: "GPU Bottleneck Detected".to_string(),
@@ -550,7 +588,7 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
     }
 
     // CPU-bound
-    if cpu_usage > 90.0 && gpu_usage < 80.0 {
+    if above(cpu_usage, 90.0) && below(gpu_usage, 80.0) {
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::CpuBound,
             title: "CPU Bottleneck Detected".to_string(),
@@ -561,8 +599,10 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
     }
 
     // VRAM pressure
-    let vram_pct = (vram_used as f32 / vram_total as f32) * 100.0;
-    if vram_pct > 85.0 {
+    let vram = snap.gpu.vram_used_mb.zip(snap.gpu.vram_total_mb.filter(|total| *total > 0));
+    if let Some((vram_used, vram_total, vram_pct)) =
+        vram.map(|(used, total)| (used, total, used as f32 / total as f32 * 100.0)).filter(|v| v.2 > 85.0)
+    {
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::VramPressure,
             title: "VRAM Pressure".to_string(),
@@ -573,11 +613,12 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
     }
 
     // Thermal throttle — NVIDIA (>83°C), AMD (>90°C)
-    if gpu_temp > 83.0 || snap.gpu.is_thermal_limited == Some(true) {
+    if above(snap.gpu.gpu_temp_c, 83.0) || snap.gpu.is_thermal_limited == Some(true) {
+        let measured = snap.gpu.gpu_temp_c.map(|t| format!(" ({t:.0}°C)")).unwrap_or_default();
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::ThermalThrottle,
             title: "GPU Thermal Throttling".to_string(),
-            cause: format!("GPU temperature is {gpu_temp:.0}°C, which may be causing thermal throttling. The GPU reduces clock speeds to prevent damage, directly lowering performance."),
+            cause: format!("The GPU is hot{measured}, which may be causing thermal throttling. It reduces clock speeds to prevent damage, directly lowering performance."),
             recommendation: "Clean GPU heatsink and case fans. Check thermal paste age (>3 years). Improve airflow. Setting a more aggressive fan curve in your GPU vendor software may help.".to_string(),
             confidence: if snap.gpu.is_thermal_limited == Some(true) { 96 } else { 70 },
         });
@@ -595,7 +636,7 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
     }
 
     // Low GPU usage anomaly
-    if gpu_usage < 30.0 && fps < 90.0 && cpu_usage < 70.0 {
+    if below(gpu_usage, 30.0) && below(snap.frames.fps_avg, 90.0) && below(cpu_usage, 70.0) {
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::LowGpuAnomaly,
             title: "Low GPU Utilization Anomaly".to_string(),
@@ -605,7 +646,8 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
         });
     }
 
-    if diagnoses.is_empty() {
+    // Sem uso da placa e do processador não dá para dizer que está tudo bem.
+    if diagnoses.is_empty() && gpu_usage.is_some() && cpu_usage.is_some() {
         diagnoses.push(BottleneckDiagnosis {
             kind: BottleneckKind::None,
             title: "No Significant Bottleneck Detected".to_string(),
@@ -621,7 +663,6 @@ fn diagnose_bottlenecks(snap: &TelemetrySnapshot) -> Vec<BottleneckDiagnosis> {
 // ─── System Info Builder ──────────────────────────────────────────────────────
 
 fn build_system_info(gpu_info: Option<framelode_core::GpuInfo>) -> SystemInfo {
-    let (_, ram_total) = get_ram_usage();
     let hags = framelode_presets::get_hags_state_pub().ok();
     let (plan_name, plan_guid) = get_current_power_plan_info();
     SystemInfo {
@@ -629,7 +670,7 @@ fn build_system_info(gpu_info: Option<framelode_core::GpuInfo>) -> SystemInfo {
         cpu_name: get_cpu_name(),
         cpu_cores: get_cpu_core_count(),
         cpu_threads: get_cpu_logical_count(),
-        ram_total_mb: Some(ram_total),
+        ram_total_mb: get_ram_usage().map(|(_, total)| total),
         os_version: get_os_version(),
         hags_enabled: hags,
         power_plan_name: plan_name,
@@ -786,16 +827,22 @@ fn pdh_collect_and_read(pdh: &Option<PdhCpuState>) -> Option<f32> {
 
 // ─── Benchmark Helpers ────────────────────────────────────────────────────────
 
+/// A leitura tem quadros, e do mesmo programa que já vinha sendo gravado.
+fn same_game(recorded: Option<&TelemetrySnapshot>, now: &TelemetrySnapshot) -> bool {
+    now.frames.target_process.is_some()
+        && recorded.is_none_or(|r| r.frames.target_process == now.frames.target_process)
+}
+
 fn metrics_set_from_telemetry(snap: &TelemetrySnapshot) -> BenchmarkMetricsSet {
     BenchmarkMetricsSet {
-        fps_avg: snap.frames.fps_avg.unwrap_or(0.0),
-        fps_1pct_low: snap.frames.fps_1_percent_low.unwrap_or(0.0),
-        frametime_avg_ms: snap.frames.frametime_avg_ms.unwrap_or(0.0),
-        frametime_p99_ms: snap.frames.frametime_p99_ms.unwrap_or(0.0),
-        gpu_usage_pct: snap.gpu.gpu_usage_pct.unwrap_or(0.0),
-        cpu_usage_pct: snap.cpu.usage_pct.unwrap_or(0.0),
-        vram_used_mb: snap.gpu.vram_used_mb.unwrap_or(0),
-        gpu_temp_c: snap.gpu.gpu_temp_c.unwrap_or(0.0),
+        fps_avg: snap.frames.fps_avg,
+        fps_1pct_low: snap.frames.fps_1_percent_low,
+        frametime_avg_ms: snap.frames.frametime_avg_ms,
+        frametime_p99_ms: snap.frames.frametime_p99_ms,
+        gpu_usage_pct: snap.gpu.gpu_usage_pct,
+        cpu_usage_pct: snap.cpu.usage_pct,
+        vram_used_mb: snap.gpu.vram_used_mb,
+        gpu_temp_c: snap.gpu.gpu_temp_c,
     }
 }
 
@@ -806,11 +853,7 @@ fn get_sessions_dir() -> PathBuf {
 }
 
 fn save_session_to_disk(session: &BenchmarkSession) -> anyhow::Result<()> {
-    let dir = get_sessions_dir();
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{}.json", session.id));
-    let json = serde_json::to_string_pretty(session)?;
-    std::fs::write(path, json)?;
+    write_json(&get_sessions_dir().join(format!("{}.json", session.id)), session)?;
     Ok(())
 }
 
@@ -880,7 +923,19 @@ fn init_pdh_gpu() -> Option<PdhGpuState> {
     }
 }
 
-/// Returns the peak 3D-engine utilization across all processes and adapters (0–100%).
+/// Cada processo tem uma linha por motor da placa. O uso é a soma das linhas do motor mais ocupado.
+fn busiest_engine(rows: impl Iterator<Item = (String, f32)>) -> Option<f32> {
+    let mut engines = std::collections::HashMap::<String, f32>::new();
+    for (name, pct) in rows {
+        // "pid_123_luid_..._engtype_3D": sem o processo, sobra o motor.
+        if let Some(at) = name.find("luid_").filter(|_| name.contains("engtype_3D")) {
+            *engines.entry(name[at..].to_string()).or_default() += pct;
+        }
+    }
+    engines.into_values().reduce(f32::max).map(|pct| pct.clamp(0.0, 100.0))
+}
+
+/// Uso do motor 3D mais ocupado (0–100%).
 fn pdh_collect_gpu_utilization(state: &Option<PdhGpuState>) -> Option<f32> {
     let s = state.as_ref()?;
     unsafe {
@@ -926,8 +981,7 @@ fn pdh_collect_gpu_utilization(state: &Option<PdhGpuState>) -> Option<f32> {
                 raw as *const PDH_FMT_COUNTERVALUE_ITEM_W,
                 final_count as usize,
             );
-            let mut max_pct: f32 = 0.0;
-            let mut found = false;
+            let mut rows = Vec::new();
             for item in items {
                 // szName.0 is *mut u16; read as a null-terminated wide string.
                 let name_ptr = item.szName.0 as *const u16;
@@ -940,44 +994,17 @@ fn pdh_collect_gpu_utilization(state: &Option<PdhGpuState>) -> Option<f32> {
                     if len > 512 { break; } // safety cap
                 }
                 let name = String::from_utf16_lossy(std::slice::from_raw_parts(name_ptr, len));
-                if name.contains("engtype_3D") && item.FmtValue.CStatus == 0 {
-                    let pct = item.FmtValue.Anonymous.doubleValue as f32;
-                    if pct > max_pct {
-                        max_pct = pct;
-                    }
-                    found = true;
+                if item.FmtValue.CStatus == 0 {
+                    rows.push((name, item.FmtValue.Anonymous.doubleValue as f32));
                 }
             }
-            if found { Some(max_pct.clamp(0.0, 100.0)) } else { None }
+            busiest_engine(rows.into_iter())
         } else {
             None
         };
 
         std::alloc::dealloc(raw, layout);
         result
-    }
-}
-
-// ─── Settings Persistence ─────────────────────────────────────────────────────
-
-fn get_settings_path() -> PathBuf {
-    data_dir().join("config").join("settings.json")
-}
-
-fn load_settings_from_disk() -> AppSettings {
-    let path = get_settings_path();
-    if !path.exists() {
-        return AppSettings::default();
-    }
-    match std::fs::read_to_string(&path) {
-        Ok(data) => serde_json::from_str(&data).unwrap_or_else(|e| {
-            warn!("Failed to parse settings.json: {e} — using defaults");
-            AppSettings::default()
-        }),
-        Err(e) => {
-            warn!("Failed to read settings.json: {e} — using defaults");
-            AppSettings::default()
-        }
     }
 }
 
@@ -988,23 +1015,67 @@ fn benchmark_metrics_to_snapshot(m: &BenchmarkMetricsSet) -> TelemetrySnapshot {
     TelemetrySnapshot {
         timestamp: None,
         gpu: GpuMetrics {
-            gpu_usage_pct: Some(m.gpu_usage_pct),
-            gpu_temp_c: Some(m.gpu_temp_c),
-            vram_used_mb: Some(m.vram_used_mb),
+            gpu_usage_pct: m.gpu_usage_pct,
+            gpu_temp_c: m.gpu_temp_c,
+            vram_used_mb: m.vram_used_mb,
             ..Default::default()
         },
         cpu: CpuMetrics {
-            usage_pct: Some(m.cpu_usage_pct),
+            usage_pct: m.cpu_usage_pct,
             ..Default::default()
         },
         frames: FrameMetrics {
-            fps_avg: Some(m.fps_avg),
-            fps_1_percent_low: Some(m.fps_1pct_low),
-            frametime_avg_ms: Some(m.frametime_avg_ms),
-            frametime_p99_ms: Some(m.frametime_p99_ms),
+            fps_avg: m.fps_avg,
+            fps_1_percent_low: m.fps_1pct_low,
+            frametime_avg_ms: m.frametime_avg_ms,
+            frametime_p99_ms: m.frametime_p99_ms,
             ..Default::default()
         },
-        ram_used_mb: None,
-        ram_total_mb: None,
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(gpu: Option<f32>, cpu: Option<f32>) -> TelemetrySnapshot {
+        let mut snap = TelemetrySnapshot::default();
+        snap.gpu.gpu_usage_pct = gpu;
+        snap.cpu.usage_pct = cpu;
+        snap
+    }
+
+    #[test]
+    fn missing_data_is_not_a_diagnosis() {
+        assert!(diagnose_bottlenecks(&TelemetrySnapshot::default()).is_empty());
+        assert!(diagnose_bottlenecks(&snapshot(None, Some(95.0))).is_empty());
+    }
+
+    #[test]
+    fn measured_data_still_is() {
+        assert_eq!(diagnose_bottlenecks(&snapshot(Some(99.0), Some(40.0)))[0].kind, BottleneckKind::GpuBound);
+        assert_eq!(diagnose_bottlenecks(&snapshot(Some(60.0), Some(40.0)))[0].kind, BottleneckKind::None);
+    }
+
+    #[test]
+    fn leaving_the_game_does_not_replace_its_recording() {
+        let playing = |name: &str| {
+            let mut snap = TelemetrySnapshot::default();
+            snap.frames.target_process = Some(name.to_string());
+            snap
+        };
+        let game = playing("jogo.exe");
+        assert!(same_game(None, &game) && same_game(Some(&game), &game));
+        assert!(!same_game(Some(&game), &TelemetrySnapshot::default()), "jogo parado");
+        assert!(!same_game(Some(&game), &playing("navegador.exe")), "outro programa");
+    }
+
+    #[test]
+    fn engine_use_is_summed_across_processes() {
+        let rows = [("pid_1_luid_0_eng_0_engtype_3D", 30.0), ("pid_2_luid_0_eng_0_engtype_3D", 25.0),
+            ("pid_2_luid_0_eng_1_engtype_3D", 40.0), ("pid_2_luid_0_eng_2_engtype_Copy", 90.0)];
+        assert_eq!(busiest_engine(rows.into_iter().map(|(n, p)| (n.to_string(), p))), Some(55.0));
+        assert_eq!(busiest_engine(std::iter::empty()), None);
     }
 }

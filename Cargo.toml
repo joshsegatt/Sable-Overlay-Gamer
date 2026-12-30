@@ -43,6 +43,7 @@ winapi = { version = "0.3", features = [
 ] }
 windows = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_System_JobObjects",
     "Win32_System_Registry",
     "Win32_System_Services",
     "Win32_System_Threading",
